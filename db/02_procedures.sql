@@ -1,8 +1,8 @@
 -- =============================================================================
 -- 02_procedures.sql
--- Run after 01_schema.sql. These are the planned stored procedures for the
--- final project. Bodies are stubs with the steps you still need to fill in.
--- Express should only CALL these; it should not implement the same rules.
+-- Run after 01_schema.sql. Stored procedures for the rules that constraints
+-- alone cannot enforce; each is dropped and recreated, so the file is safe to
+-- re-run. Express should only CALL these; it should not implement the same rules.
 --
 -- Total-participation rules a FK cannot enforce (from the RM):
 --   * a Hamper must have at least one PACKED_FROM row
