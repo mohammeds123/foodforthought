@@ -19,7 +19,7 @@ None
 ## Checklist
 
 - [ ] Only files required by the issue are changed
-- [ ] `server`: `npm run lint` and `npm test` pass
+- [ ] `server`: `npm test` passes
 - [ ] `client`: `npm run lint` and `npm run build` pass
 - [ ] `ARCHITECTURE.md` section 2 updated (and section 3 if a contract changed)
 - [ ] Rebased on the latest `main`
