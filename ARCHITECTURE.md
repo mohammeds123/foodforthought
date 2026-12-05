@@ -25,7 +25,7 @@ FoodForThought is a web app for a volunteer-run food bank (CPSC 471 term project
 - `docs/FoodForThought_Relational_Model.pdf`: the relational model, the EERD, participation constraints and assumptions.
 - Progress Report 3 (Functional Design & SQL DDL): hierarchy chart, use-case diagram, function descriptions and the DDL.
 
-`db/` implements the Report 3 DDL as submitted: 19 tables, the stored procedures and the nightly event. Treat the schema and the procedures as fixed. A change to either needs an issue that says why. The one planned change is #2: it merges the scripts into one file, as in Report 3, and adds CHECK constraints for three status vocabularies.
+`db/01_foodforthought.sql` implements the Report 3 DDL as submitted: 19 tables, the stored procedures and the nightly event. Like Report 3, it is a single script. The only addition is three CHECK constraints for status vocabularies (#2). Treat the schema and the procedures as fixed. A change to either needs an issue that says why.
 
 ### 1.2 Feature map
 
@@ -67,7 +67,8 @@ Versions are the ones resolved in the committed lockfiles. Do not upgrade anythi
 | Client routing | react-router-dom | 7.18.5 |
 | Build / dev server | Vite, @vitejs/plugin-react | 8.3.5, 6.1.2 |
 | Lint | ESLint (flat config) | 10.14.0, client only |
-| Server tests | `node:test`, `node:assert/strict` (built in) | from #3 |
+| Server tests | `node:test`, `node:assert/strict` | built into Node |
+| CI | GitHub Actions (`actions/checkout`, `actions/setup-node`) | v7 |
 
 `server/package.json` still lists `bcrypt` 6.0.0. Nothing uses it, because sign-in has no passwords; #5 removes it.
 
@@ -82,23 +83,25 @@ foodforthought/
 ├── .prettierrc.json             shared formatting rules
 ├── .prettierignore              keeps Prettier off Markdown and lockfiles
 ├── .github/
-│   └── pull_request_template.md
+│   ├── pull_request_template.md
+│   └── workflows/ci.yml         server tests and client lint + build on every PR
 ├── .vscode/                     shared editor config (SQLTools connections, recommended extensions)
-├── db/                          MySQL scripts, always run in numeric order
-│   ├── 00_create_database.sql     database + fft_app user (once, as root)
-│   ├── 01_schema.sql              drops and recreates every table
-│   ├── 02_procedures.sql          drops and recreates every stored procedure
-│   ├── 03_events.sql              scheduled events
-│   └── 04_seed.sql                truncates and reloads sample data
-│                                  (#2 merges 01–04 into 01_foodforthought.sql)
+├── db/                          MySQL scripts, run as root
+│   ├── 00_create_database.sql     database + fft_app user (once)
+│   └── 01_foodforthought.sql      rebuilds tables, procedures, the event and seed data
 ├── docs/                        course deliverables (relational model, EERD)
 ├── server/                      Express API on :3000
 │   ├── .env.example
-│   └── src/
-│       ├── app.js               Express app, /api/health, starts listening
-│       ├── db.js                shared mysql2 pool
-│       ├── middleware/auth.js   login / role guards (sketch only until #5)
-│       └── routes/<resource>.js design sketches, not mounted (until #3)
+│   ├── scripts/db-reset.js      npm run db:reset
+│   ├── src/
+│   │   ├── server.js            starts the app on PORT (npm run dev / npm start)
+│   │   ├── app.js               builds the app: middleware, /api/health, routers, error handling
+│   │   ├── db.js                shared mysql2 pool
+│   │   ├── errors.js            HttpError, notFound, errorHandler
+│   │   ├── validate.js          parseId, requireFields
+│   │   ├── middleware/auth.js   login / role guards (sketch only until #5)
+│   │   └── routes/<resource>.js one router per resource, all mounted
+│   └── test/                    node:test files (*.test.js) and helpers.js
 └── client/                      React SPA on :5173 (Vite proxies /api to :3000)
     └── src/
         ├── main.jsx             mounts App
@@ -111,35 +114,33 @@ foodforthought/
             └── {staff,volunteer,household,donor}/   one folder per role
 ```
 
-Section 3 specifies the files that later issues add: `server/src/server.js`, `errors.js`, `validate.js`, `server/scripts/`, `server/test/` and `.github/workflows/`. Each joins this tree when its issue lands.
-
 ### 1.5 Getting started
 
 One-time setup (README.md covers MySQL and SQLTools in more detail):
 
-1. Start MySQL on port 3306.
+1. Start MySQL on port 3306. The `mysql` command-line client must be on your `PATH` (Homebrew installs it with the server).
 2. Create the database and the app user, as root:
    ```bash
    mysql -u root < db/00_create_database.sql
    ```
-3. Load schema, procedures, events and seed data. From #3 on, `cd server && npm run db:reset` does this; until then:
+3. `cp server/.env.example server/.env`, then set `DB_PASSWORD=change-me` and a long random `SESSION_SECRET`.
+4. Install dependencies from the lockfiles: `npm ci` in `server/` and in `client/`.
+5. Load the tables, procedures, event and seed data:
    ```bash
-   for f in db/01_schema.sql db/02_procedures.sql db/03_events.sql db/04_seed.sql; do mysql -u root foodforthought < "$f"; done
+   cd server && npm run db:reset
    ```
-4. `cp server/.env.example server/.env`, then set `DB_PASSWORD=change-me` and a long random `SESSION_SECRET`.
-5. Install dependencies from the lockfiles: `npm ci` in `server/` and in `client/`.
 
 Day to day:
 
-| Task | Directory | Command | Available |
-|---|---|---|---|
-| Run the API (auto-reload) | `server/` | `npm run dev` | now |
-| Run the UI | `client/` | `npm run dev`, then open http://localhost:5173 | now |
-| Health check | | http://localhost:3000/api/health returns `{"ok":true}` | now |
-| Lint | `client/` | `npm run lint` | now |
-| Build | `client/` | `npm run build` | now |
-| Test | `server/` | `npm test` (**wipes and reloads your local database**) | from #3 |
-| Rebuild the database | `server/` | `npm run db:reset` | from #3 |
+| Task | Directory | Command |
+|---|---|---|
+| Run the API (auto-reload) | `server/` | `npm run dev` |
+| Run the UI | `client/` | `npm run dev`, then open http://localhost:5173 |
+| Health check | | http://localhost:3000/api/health returns `{"ok":true}` |
+| Lint | `client/` | `npm run lint` |
+| Build | `client/` | `npm run build` |
+| Test | `server/` | `npm test` (**wipes and reloads your local database**) |
+| Rebuild the database | `server/` | `npm run db:reset` |
 
 ---
 
@@ -151,7 +152,9 @@ _Last updated by #4._
 
 ### 2.1 Database
 
-**Tables** (`db/01_schema.sql`)
+All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored procedures, events and seed data.
+
+**Tables**
 
 | Table | Primary key | Notes |
 |---|---|---|
@@ -162,20 +165,20 @@ _Last updated by #4._
 | FOOD_ITEM | Item_ID | `chk_low_stock` (≥ 0) |
 | STORAGE_LOCATION | Location_ID | |
 | DIETARY_NEED | Need_Name (natural key) | |
-| DONATION | Donation_ID | Donor_ID and Staff_ID NOT NULL, ON DELETE RESTRICT; `chk_fund_amount` (≥ 0) |
+| DONATION | Donation_ID | Donor_ID and Staff_ID NOT NULL, ON DELETE RESTRICT; `chk_fund_amount` (≥ 0); `chk_donation_type` (Food, Funds, Mixed) |
 | REQUIRES | (Household_ID, Need_Name) | household ↔ dietary need |
 | TAGGED_AS | (Item_ID, Need_Name) | food item ↔ dietary need |
 | HAMPER | Hamper_ID | Household_ID and Staff_ID NOT NULL |
 | VOLUNTEER_SKILL | (Volunteer_ID, Skill) | |
 | SHIFT | Shift_ID | Staff_ID NOT NULL (supervisor) |
 | SIGN_UP | (Volunteer_ID, Shift_ID) | |
-| INVENTORY_LOT | (Donation_ID, Lot_Line_No) | weak entity owned by DONATION; `chk_qty_on_hand` (≥ 0) |
+| INVENTORY_LOT | (Donation_ID, Lot_Line_No) | weak entity owned by DONATION; `chk_qty_on_hand` (≥ 0); `chk_lot_status` (Available, Depleted, Expired) |
 | PACKED_FROM | (Hamper_ID, Donation_ID, Lot_Line_No) | `chk_qty_taken` (> 0) |
-| FULFILLMENT | Fulfillment_ID | superclass of PICKUP and DELIVERY (disjoint, total) |
-| PICKUP | Fulfillment_ID | `chk_proxy_name`: Proxy requires a name, Household forbids one |
+| FULFILLMENT | Fulfillment_ID | superclass of PICKUP and DELIVERY (disjoint, total); `chk_fulfillment_status` (Scheduled, Succeeded, Failed) |
+| PICKUP | Fulfillment_ID | `chk_proxy_name`: Collector_Type is Household, Proxy or NULL; Proxy requires a name, Household forbids one |
 | DELIVERY | Fulfillment_ID | `chk_one_driver`: exactly one of Driver_Staff_ID / Driver_Volunteer_ID |
 
-**Stored procedures** (`db/02_procedures.sql`). None returns a result set except `sp_low_stock`. Report 3 lists their outputs as "None".
+**Stored procedures.** None returns a result set except `sp_low_stock`. Report 3 lists their outputs as "None".
 
 | Procedure | Behaviour | SIGNAL messages |
 |---|---|---|
@@ -183,13 +186,13 @@ _Last updated by #4._
 | `sp_create_pickup(p_hamper_id, p_scheduled_date, p_pickup_time, p_collector_type, p_proxy_name)` | FULFILLMENT (`Scheduled`) + PICKUP in one transaction. | none; an unknown hamper fails its foreign key (errno 1452) |
 | `sp_create_delivery(p_hamper_id, p_scheduled_date, p_departure_time, p_arrival_time, p_driver_staff_id, p_driver_volunteer_id)` | FULFILLMENT (`Scheduled`) + DELIVERY in one transaction. | `exactly one driver must be provided`, `hamper does not exist` |
 | `sp_record_pickup(p_fulfillment_id, p_status)` | Sets a pickup to `Succeeded` or `Failed`; at most one successful attempt per hamper. | `Invalid pickup status`, `Pickup fulfillment does not exist`, `Hamper already fulfilled successfully` |
-| `sp_record_delivery(p_fulfillment_id, p_status, p_arrival_time)` | Sets a delivery's status and arrival time; at most one successful attempt per hamper. Does not check the status value (#2 adds a CHECK constraint). | `Fulfillment ID does not exist`, `Hamper already fulfilled successfully` |
+| `sp_record_delivery(p_fulfillment_id, p_status, p_arrival_time)` | Sets a delivery's status and arrival time; at most one successful attempt per hamper. Does not check the status value itself; `chk_fulfillment_status` rejects an invalid one and the procedure rolls back. | `Fulfillment ID does not exist`, `Hamper already fulfilled successfully` |
 | `sp_confirm_shift(p_volunteer_id, p_shift_id)` | Adds a SIGN_UP row. | `Volunteer does not exist`, `Shift does not exist`, `Volunteer already assigned to this shift` |
 | `sp_low_stock()` | Returns `Item_ID`, `Item_Name`, `Food_Category`, `Low_Stock_Threshold`, `Quantity_On_Hand` for items whose stock, excluding lots marked Expired, is below the threshold. | none |
 
-**Events** (`db/03_events.sql`): `ev_mark_expired_lots` runs daily at 00:15 and sets `Lot_Status = 'Expired'` on lots past their expiry date. It never deletes lots.
+**Events:** `ev_mark_expired_lots` runs daily at 00:15 and sets `Lot_Status = 'Expired'` on lots past their expiry date. It never deletes lots.
 
-**Seed data** (`db/04_seed.sql`), as loaded, after the script's example UPDATE and DELETE. The emails are the sign-in emails from #5.
+**Seed data**, as loaded, after the script's example UPDATE and DELETE. The emails are the sign-in emails from #5.
 
 | Table | Rows |
 |---|---|
@@ -211,8 +214,9 @@ _Last updated by #4._
 | Method | Path | Access | Behaviour |
 |---|---|---|---|
 | GET | `/api/health` | public | `200 {"ok":true}` when MySQL answers `SELECT 1` |
+| any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-The nine files in `server/src/routes/` hold commented design sketches only and are not mounted (#3 mounts them).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>` and have no handlers yet; each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` is still a commented sketch (#5).
 
 ### 2.3 UI routes
 
@@ -227,8 +231,11 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: no tests; `npm test` exits 1 with "no test specified" (#3).
-- No CI workflow (#3).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3).
+- `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
+- CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
+  - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
+  - `client` job: `npm ci`, `npm run lint`, `npm run build`.
 - `server/node_modules` is no longer tracked; install with `npm ci` (#1).
 - Shared formatting in `.prettierrc.json` (Markdown and lockfiles excluded by `.prettierignore`); PR template in `.github/pull_request_template.md` (#1).
 
@@ -238,10 +245,7 @@ Verified against MySQL 26.10 on 2026-12-04. Each row names the issue that resolv
 
 | Gap | Resolved by |
 |---|---|
-| `sp_record_delivery` accepts any status value (`'Banana'` is stored); `Lot_Status` and `Donation_Type` accept any text too | #2 (CHECK constraints) |
-| The database is four scripts that must run in order, and `04_seed.sql` re-truncates the tables `01_schema.sql` just created | #2 |
 | `bcrypt` is a dependency but nothing uses it | #5 |
-| `fft_app` exists only for `localhost` and `127.0.0.1`; connections through a Docker port mapping (CI) arrive from another host and are refused | #3 (CI-only grant) |
 | Seed lot (1,1) passed its expiry date on 2026-12-01 but stays `Available` until the nightly event runs; `sp_build_hamper` already skips it by date | informational |
 
 ---
@@ -292,8 +296,8 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
   COMMIT;
   ```
 - **SIGNAL messages are user-facing.** The API returns them verbatim and the UI displays them, so they are short plain-English sentences with no table or column names.
-- **The script is the source of truth and stays re-runnable.** There is no migration tool. `00_create_database.sql` runs once; from #2, `db/01_foodforthought.sql` rebuilds everything every time. A new table needs its `CREATE TABLE` in dependency order and a `DROP TABLE IF EXISTS` line in the child-first drop list at the top. A new procedure needs a `DROP PROCEDURE IF EXISTS` line.
-- **Status and type vocabularies** are plain `VARCHAR` values shared by every layer. Use exactly these spellings. From #2, `chk_lot_status`, `chk_fulfillment_status` and `chk_donation_type` reject any other value, and `chk_proxy_name` already limits `Collector_Type`. The API does not re-check them.
+- **The script is the source of truth and stays re-runnable.** There is no migration tool. `00_create_database.sql` runs once; `db/01_foodforthought.sql` rebuilds everything every time and must be loaded with the `mysql` command-line client (it uses `DELIMITER`). A new table needs its `CREATE TABLE` in dependency order and a `DROP TABLE IF EXISTS` line in the child-first drop list at the top. A new procedure needs a `DROP PROCEDURE IF EXISTS` line.
+- **Status and type vocabularies** are plain `VARCHAR` values shared by every layer. Use exactly these spellings. `chk_lot_status`, `chk_fulfillment_status`, `chk_donation_type` and `chk_proxy_name` reject any other value, so the API does not re-check them.
 
   | Column | Values |
   |---|---|
@@ -307,10 +311,10 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 
 ### 3.3 API conventions
 
-- **Routing.** One router per resource in `server/src/routes/<resource>.js`, mounted at `/api/<resource>`. #3 mounts all eleven routers (`auth`, `lookups`, `households`, `donors`, `donations`, `inventory`, `hampers`, `fulfillments`, `volunteers`, `shifts`, `reports`). Feature issues add handlers to their own router and never edit the mount list in `app.js`. Register literal paths (`/me`, `/mine`) before parameter paths (`/:id`).
+- **Routing.** One router per resource in `server/src/routes/<resource>.js`, mounted at `/api/<resource>`. All eleven routers are mounted in `app.js` (`auth`, `lookups`, `households`, `donors`, `donations`, `inventory`, `hampers`, `fulfillments`, `volunteers`, `shifts`, `reports`). Feature issues add handlers to their own router and never edit the mount list in `app.js`. Register literal paths (`/me`, `/mine`) before parameter paths (`/:id`).
 - **Access.** Every handler is wrapped in `requireLogin` or `requireRole(...)` (#5). The only public endpoints are `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`.
 - **Identity comes from the session.** "My" data (my donations, my hampers, my deliveries, my contact info) uses `req.session.account.id`, never an ID from the body or the URL. The same goes for the staff member recorded on a donation, hamper or shift.
-- **Requests.** JSON bodies with camelCase keys, e.g. `{ "householdId": 1, "scheduledDate": "2026-12-10" }`. Check them with the helpers in `validate.js` (#3): `parseId` for IDs and `requireFields` for required fields. Allowed status and type values are left to the CHECK constraints.
+- **Requests.** JSON bodies with camelCase keys, e.g. `{ "householdId": 1, "scheduledDate": "2026-12-10" }`. Check them with the helpers in `validate.js`: `parseId` for IDs and `requireFields` for required fields. Allowed status and type values are left to the CHECK constraints.
 - **SQL.** Always `pool.query(sql, params)` with `?` placeholders; never interpolate values into SQL strings. List columns explicitly (no `SELECT *`). Give computed columns a `Pascal_Snake` alias in SQL (`COUNT(*) AS Item_Count`). Where Report 3 gives a function's query, use that query.
 - **Calling procedures.** mysql2 returns `[resultSet, okPacket]` for a `CALL`:
   ```js
@@ -329,8 +333,8 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
   | `DELETE` | `204` with an empty body |
 
 - **Row shape.** Rows are returned with their MySQL column names unchanged (`Household_ID`, `Contact_Name`); there is no renaming layer in JS. When a response combines several result sets, the wrapper keys are camelCase and the values are raw rows: `{ "hamper": { "Hamper_ID": 3, ... }, "items": [ ... ] }`.
-- **Wire types** (`db.js` sets `dateStrings: true` from #3): `DATE` is `"2026-12-10"`, `TIME` is `"14:00:00"`, `DECIMAL` is a string (`"250.00"`), `BOOLEAN` is `0` or `1`. Never send `Date` objects or reformat dates on the server.
-- **Errors** always have the shape `{ "error": "<message>" }`. Throw `new HttpError(status, message)` for request problems and let MySQL errors propagate. Express 5 forwards rejected promises to the central `errorHandler` (#3), so handlers need no try/catch.
+- **Wire types** (`db.js` sets `dateStrings: true`): `DATE` is `"2026-12-10"`, `TIME` is `"14:00:00"`, `DECIMAL` is a string (`"250.00"`), `BOOLEAN` is `0` or `1`. Never send `Date` objects or reformat dates on the server.
+- **Errors** always have the shape `{ "error": "<message>" }`. Throw `new HttpError(status, message)` for request problems and let MySQL errors propagate. Express 5 forwards rejected promises to the central `errorHandler` in `errors.js`, so handlers need no try/catch.
 
   | Cause | MySQL errno | HTTP | `error` |
   |---|---|---|---|
@@ -352,10 +356,10 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 | `src/app.js` | default `app`: the configured Express app; does not listen | #3 |
 | `src/server.js` | starts `app` on `PORT` | #3 |
 | `src/errors.js` | `HttpError`, `errorHandler`, `notFound` | #3 |
-| `src/validate.js` | `parseId(value, label)` returns a positive integer or throws `HttpError(400)`; `requireFields(body, names)` throws `HttpError(400, 'Missing field: <name>')` | #3 |
+| `src/validate.js` | `parseId(value, label)` returns a positive integer from a string such as `'7'` or a number, or throws `HttpError(400, 'Invalid <label>')`; `requireFields(body, names)` throws `HttpError(400, 'Missing field: <name>')` for the first field that is absent, `null` or blank | #3 |
 | `src/middleware/auth.js` | `requireLogin`, `requireRole(...roles)` | #5 |
-| `scripts/db-reset.js` | `npm run db:reset`: runs `db/01_foodforthought.sql` (#2) through the `mysql` CLI as `DB_ADMIN_USER` | #3 |
-| `test/helpers.js` | `startServer()`, `resetDb()` (#3); `login(role, email)` (#5) | #3, #5 |
+| `scripts/db-reset.js` | `npm run db:reset`: pipes `db/01_foodforthought.sql` through the `mysql` CLI as `DB_ADMIN_USER` (password in `MYSQL_PWD`); exits 1 on any error | #3 |
+| `test/helpers.js` | `startServer()` returns `{ baseUrl, close }`: `baseUrl` ends in `/api`, and `close()` stops the server and ends the MySQL pool. `resetDb()` runs `scripts/db-reset.js` (#3). `login(role, email)` (#5) | #3, #5 |
 
 **Session account.** Set at sign-in (#5), read everywhere else, and returned as-is by `GET /api/auth/me`. `id` is the primary key in the role's own table (`Staff_ID`, `Volunteer_ID`, `Household_ID` or `Donor_ID`), and `name` is that row's name column.
 
@@ -377,10 +381,10 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 
 ### 3.6 Testing contract
 
-- Server tests use `node:test` and `node:assert/strict`, in `server/test/<resource>.test.js`. `npm test` runs them **serially** (`--test-concurrency=1`) against your local `foodforthought` database.
+- Server tests use `node:test` and `node:assert/strict`, in `server/test/<resource>.test.js`. `npm test` runs every `test/*.test.js` **serially** (`--test-concurrency=1`) against your local `foodforthought` database. `helpers.js` is not a test file.
 - **`npm test` wipes and reloads your local database** from `db/01_foodforthought.sql`. Do not keep data you care about in it.
-- Every test file calls `await resetDb()` in `before()`. Tests inside one file may build on each other in order; files never depend on each other.
-- Drive the real HTTP API: `const { baseUrl, close } = await startServer()`, then `fetch`. Sign in with `login(role, email)` (#5), which returns the cookie header to send. Extra fixtures may be arranged with direct SQL through `pool`; assertions go through HTTP.
+- Every test file that uses the database calls `await resetDb()` and then `startServer()` in `before()`, and `close()` in `after()`; without `close()` the open MySQL connections keep the test file from finishing. Tests inside one file may build on each other in order; files never depend on each other.
+- Drive the real HTTP API: `const { baseUrl, close } = await startServer()`, then ``fetch(`${baseUrl}/households`)``. Sign in with `login(role, email)` (#5), which returns the cookie header to send. Extra fixtures may be arranged with direct SQL through `pool`; assertions go through HTTP.
 - What to test for each endpoint: one success case, plus each error the issue lists (SIGNAL messages, 404s, invalid values). For access control, test one endpoint per router: signed out gives 401 and a wrong role gives 403. The guards themselves are tested once, in #5.
 - Assert on specific seed rows or on changes the test caused, never on total row counts (seed data only grows).
 - Do not rely on seed dates being in the future. If a test needs unexpired or upcoming data, insert it inside the test relative to `CURDATE()`.
@@ -392,7 +396,7 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 - ES modules and `async`/`await` throughout; no callback APIs.
 - Prefer the obvious version: no helper or abstraction until a second caller needs it.
 - Comments explain *why*, not *what*. No commented-out code. No `TODO` without an issue number.
-- No stray `console.log`. The only logging is the server's start-up line and the error handler.
+- No stray `console.log`. The only logging is the server's start-up line, the error handler and the result line of `npm run db:reset`.
 
 ### 3.8 Environment variables (`server/.env`)
 
@@ -403,7 +407,7 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 | `DB_USER`, `DB_PASSWORD` | app account used by Express | `fft_app`, `change-me` |
 | `DB_NAME` | database | `foodforthought` |
 | `SESSION_SECRET` | signs the session cookie | any long random string |
-| `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD` | used only by `db:reset` and the tests (#3) | `root`, empty |
+| `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD` | used only by `db:reset` and the tests; if missing, `db:reset` uses `root` and an empty password | `root`, empty |
 
 `.env` is git-ignored. Never commit real secrets.
 
@@ -446,7 +450,7 @@ Then walk through your "How to verify" steps in the running app. There is no typ
 1. Rebase on the latest `main` (`git fetch origin && git rebase origin/main`) and rerun the checks.
 2. Use the issue title as the PR title. Start the body with `Closes #<number>` and fill in every section of the template.
 3. Commit messages use the imperative mood with a subject of 72 characters or fewer, e.g. `Add household registry endpoints (#7)`.
-4. CI (from #3) must be green and one teammate must approve.
+4. CI must be green and one teammate must approve.
 5. Squash-merge, then delete the branch.
 
 ### 4.5 After merging

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:26.10
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        # -h 127.0.0.1 waits for the real server; the image's set-up server listens on a socket only.
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_USER: fft_app
+      DB_PASSWORD: change-me
+      DB_NAME: foodforthought
+      SESSION_SECRET: ci-only-session-secret
+      DB_ADMIN_USER: root
+      DB_ADMIN_PASSWORD: ''
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Create the database and a CI-only app user
+        # Connections through the service's port mapping come from the Docker bridge address,
+        # which the localhost and 127.0.0.1 accounts in 00_create_database.sql do not match.
+        run: |
+          mysql -h 127.0.0.1 -u root < ../db/00_create_database.sql
+          mysql -h 127.0.0.1 -u root -e "
+            CREATE USER 'fft_app'@'%' IDENTIFIED BY 'change-me';
+            GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON foodforthought.* TO 'fft_app'@'%';"
+      - run: npm ci
+      - run: npm test
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
