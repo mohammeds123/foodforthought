@@ -15,7 +15,7 @@ after(() => close());
 test('GET /api/health answers 200 when MySQL is reachable', async () => {
   const res = await fetch(`${baseUrl}/health`);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: false });
+  assert.deepEqual(await res.json(), { ok: true });
 });
 
 test('an unknown /api path answers 404 JSON', async () => {
