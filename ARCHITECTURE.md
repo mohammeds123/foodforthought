@@ -101,10 +101,14 @@ foodforthought/
 │       └── routes/<resource>.js design sketches, not mounted (until #3)
 └── client/                      React SPA on :5173 (Vite proxies /api to :3000)
     └── src/
-        ├── api/                 HTTP client: the only code that calls fetch
-        ├── components/          shared UI components
-        ├── context/             React context providers
-        └── pages/{staff,volunteer,household,donor}/   one folder per role
+        ├── main.jsx             mounts App
+        ├── App.jsx              the router: every page renders inside Layout
+        ├── index.css            base styles (3.5)
+        ├── api/                 client.js (the only code that calls fetch) and useApi.js
+        ├── components/          shared UI components (Layout.jsx)
+        ├── context/             React context providers (from #5)
+        └── pages/               NotFoundPage.jsx, WelcomePage.jsx (until #5)
+            └── {staff,volunteer,household,donor}/   one folder per role
 ```
 
 Section 3 specifies the files that later issues add: `server/src/server.js`, `errors.js`, `validate.js`, `server/scripts/`, `server/test/` and `.github/workflows/`. Each joins this tree when its issue lands.
@@ -143,7 +147,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #1._
+_Last updated by #4._
 
 ### 2.1 Database
 
@@ -212,11 +216,17 @@ The nine files in `server/src/routes/` hold commented design sketches only and a
 
 ### 2.3 UI routes
 
-None. The client still renders the Vite starter page (replaced in #4). `src/api/`, `src/components/`, `src/context/` and `src/pages/<role>/` are empty (`.gitkeep`).
+| Path | Access | Page |
+|---|---|---|
+| `/` | public | `WelcomePage`: a short welcome and the server status from `GET /api/health` ("Server: OK" or the error message). #5 replaces it. |
+| any other path | public | `NotFoundPage` |
+
+Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`, and an empty navigation area that #5 fills. `src/context/` and `src/pages/<role>/` are still empty (`.gitkeep`).
 
 ### 2.4 Tooling & CI
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
+- The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
 - Server: no tests; `npm test` exits 1 with "no test specified" (#3).
 - No CI workflow (#3).
 - `server/node_modules` is no longer tracked; install with `npm ci` (#1).
@@ -355,15 +365,15 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 
 ### 3.5 Client conventions
 
-- **HTTP.** Every request goes through `src/api/client.js` (#4): `api.get(path)`, `api.post(path, body)`, `api.patch(path, body)`, `api.delete(path)`. Paths are relative to `/api` (`api.get('/households')`). The client sends and parses JSON, keeps the session cookie, and throws `ApiError` with `status` and `message` taken from `{ error }`. Nothing else calls `fetch`.
-- **Loading data.** `useApi(path)` (#4) returns `{ data, error, loading, reload }`. Mutations call `api.*` in the event handler, then `reload()`.
+- **HTTP.** Every request goes through `src/api/client.js` (#4): `api.get(path)`, `api.post(path, body)`, `api.patch(path, body)`, `api.delete(path)`. Paths are relative to `/api` (`api.get('/households')`). The client sends and parses JSON, keeps the session cookie, and throws `ApiError` with `status` and `message` taken from `{ error }`. A `204` resolves to `null`. A response that is not JSON means the API could not be reached (Vite's proxy answers `502` when it is stopped) and throws `ApiError` with the message `The server is not responding`. Nothing else calls `fetch`.
+- **Loading data.** `useApi(path)` (#4) runs `api.get(path)` when the component mounts, when `path` changes and when `reload()` is called, and returns `{ data, error, loading, reload }`. During a reload `loading` is `true` and `data` still holds the previous result. Mutations call `api.*` in the event handler, then `reload()`.
 - **Auth state.** `useAuth()` from `src/context/AuthContext.jsx` (#5) returns `{ account, login, logout }`.
 - **Routes.** URLs are `/login`, `/staff/...`, `/volunteer/...`, `/household/...` and `/donor/...`. `App.jsx` owns the layout and the role guards (#5). Each role lists its pages in `src/pages/<role>/routes.jsx`, a plain array of `{ path, label, element }`. The navigation bar shows the entries that have a `label`. Feature issues append to that array and do not edit `App.jsx`.
 - **Files.** Components and pages are PascalCase `.jsx`, one component per file. Routed pages are named `<Name>Page.jsx` and live in their role's folder. A page that two roles share lives in the first role's folder and is listed in both roles' `routes.jsx`. Shared components go in `src/components/`. Non-component modules are camelCase `.js`.
 - **Keep components plain.** Use function components with `useState` and `useApi`. Use ordinary HTML forms and tables, and no other state library. Write a form inline in its page unless two pages need it.
 - **Errors in the UI.** Show `error.message` verbatim next to the form or table that failed; SIGNAL messages are written for users.
 - **Display.** Show dates and times exactly as the API sends them. Use the vocabularies in 3.2 verbatim.
-- **Styling.** `src/index.css` (#4) holds the base styles for layout, forms, tables, buttons and messages; feature issues do not edit it. Page-specific styles go in a co-located `<Name>Page.css` imported by that page. No CSS frameworks or component libraries.
+- **Styling.** `src/index.css` (#4) holds the base styles for layout, forms, tables, buttons and messages; feature issues do not edit it. Plain `<form>`, `<label>`, `<input>`, `<select>`, `<button>` and `<table>` elements are styled without classes. Messages are `<p className="error">` and `<p className="success">`. Page-specific styles go in a co-located `<Name>Page.css` imported by that page. No CSS frameworks or component libraries.
 
 ### 3.6 Testing contract
 
