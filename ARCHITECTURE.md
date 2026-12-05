@@ -25,7 +25,7 @@ FoodForThought is a web app for a volunteer-run food bank (CPSC 471 term project
 - `docs/FoodForThought_Relational_Model.pdf`: the relational model, the EERD, participation constraints and assumptions.
 - Progress Report 3 (Functional Design & SQL DDL): hierarchy chart, use-case diagram, function descriptions and the DDL.
 
-`db/` implements the Report 3 DDL as submitted: 19 tables, the stored procedures and the nightly event. Treat the schema and the procedures as fixed. A change to either needs an issue that says why. The one planned change is #2: it merges the scripts into one file, as in Report 3, and adds CHECK constraints for three status vocabularies.
+`db/01_foodforthought.sql` implements the Report 3 DDL as submitted: 19 tables, the stored procedures and the nightly event. Like Report 3, it is a single script. The only addition is three CHECK constraints for status vocabularies (#2). Treat the schema and the procedures as fixed. A change to either needs an issue that says why.
 
 ### 1.2 Feature map
 
@@ -84,13 +84,9 @@ foodforthought/
 ├── .github/
 │   └── pull_request_template.md
 ├── .vscode/                     shared editor config (SQLTools connections, recommended extensions)
-├── db/                          MySQL scripts, always run in numeric order
-│   ├── 00_create_database.sql     database + fft_app user (once, as root)
-│   ├── 01_schema.sql              drops and recreates every table
-│   ├── 02_procedures.sql          drops and recreates every stored procedure
-│   ├── 03_events.sql              scheduled events
-│   └── 04_seed.sql                truncates and reloads sample data
-│                                  (#2 merges 01–04 into 01_foodforthought.sql)
+├── db/                          MySQL scripts, run as root
+│   ├── 00_create_database.sql     database + fft_app user (once)
+│   └── 01_foodforthought.sql      rebuilds tables, procedures, the event and seed data
 ├── docs/                        course deliverables (relational model, EERD)
 ├── server/                      Express API on :3000
 │   ├── .env.example
@@ -118,9 +114,9 @@ One-time setup (README.md covers MySQL and SQLTools in more detail):
    ```bash
    mysql -u root < db/00_create_database.sql
    ```
-3. Load schema, procedures, events and seed data. From #3 on, `cd server && npm run db:reset` does this; until then:
+3. Load the tables, procedures, event and seed data. From #3 on, `cd server && npm run db:reset` does this; until then:
    ```bash
-   for f in db/01_schema.sql db/02_procedures.sql db/03_events.sql db/04_seed.sql; do mysql -u root foodforthought < "$f"; done
+   mysql -u root foodforthought < db/01_foodforthought.sql
    ```
 4. `cp server/.env.example server/.env`, then set `DB_PASSWORD=change-me` and a long random `SESSION_SECRET`.
 5. Install dependencies from the lockfiles: `npm ci` in `server/` and in `client/`.
@@ -143,11 +139,13 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #1._
+_Last updated by #2._
 
 ### 2.1 Database
 
-**Tables** (`db/01_schema.sql`)
+All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored procedures, events and seed data.
+
+**Tables**
 
 | Table | Primary key | Notes |
 |---|---|---|
@@ -158,20 +156,20 @@ _Last updated by #1._
 | FOOD_ITEM | Item_ID | `chk_low_stock` (≥ 0) |
 | STORAGE_LOCATION | Location_ID | |
 | DIETARY_NEED | Need_Name (natural key) | |
-| DONATION | Donation_ID | Donor_ID and Staff_ID NOT NULL, ON DELETE RESTRICT; `chk_fund_amount` (≥ 0) |
+| DONATION | Donation_ID | Donor_ID and Staff_ID NOT NULL, ON DELETE RESTRICT; `chk_fund_amount` (≥ 0); `chk_donation_type` (Food, Funds, Mixed) |
 | REQUIRES | (Household_ID, Need_Name) | household ↔ dietary need |
 | TAGGED_AS | (Item_ID, Need_Name) | food item ↔ dietary need |
 | HAMPER | Hamper_ID | Household_ID and Staff_ID NOT NULL |
 | VOLUNTEER_SKILL | (Volunteer_ID, Skill) | |
 | SHIFT | Shift_ID | Staff_ID NOT NULL (supervisor) |
 | SIGN_UP | (Volunteer_ID, Shift_ID) | |
-| INVENTORY_LOT | (Donation_ID, Lot_Line_No) | weak entity owned by DONATION; `chk_qty_on_hand` (≥ 0) |
+| INVENTORY_LOT | (Donation_ID, Lot_Line_No) | weak entity owned by DONATION; `chk_qty_on_hand` (≥ 0); `chk_lot_status` (Available, Depleted, Expired) |
 | PACKED_FROM | (Hamper_ID, Donation_ID, Lot_Line_No) | `chk_qty_taken` (> 0) |
-| FULFILLMENT | Fulfillment_ID | superclass of PICKUP and DELIVERY (disjoint, total) |
-| PICKUP | Fulfillment_ID | `chk_proxy_name`: Proxy requires a name, Household forbids one |
+| FULFILLMENT | Fulfillment_ID | superclass of PICKUP and DELIVERY (disjoint, total); `chk_fulfillment_status` (Scheduled, Succeeded, Failed) |
+| PICKUP | Fulfillment_ID | `chk_proxy_name`: Collector_Type is Household, Proxy or NULL; Proxy requires a name, Household forbids one |
 | DELIVERY | Fulfillment_ID | `chk_one_driver`: exactly one of Driver_Staff_ID / Driver_Volunteer_ID |
 
-**Stored procedures** (`db/02_procedures.sql`). None returns a result set except `sp_low_stock`. Report 3 lists their outputs as "None".
+**Stored procedures.** None returns a result set except `sp_low_stock`. Report 3 lists their outputs as "None".
 
 | Procedure | Behaviour | SIGNAL messages |
 |---|---|---|
@@ -179,13 +177,13 @@ _Last updated by #1._
 | `sp_create_pickup(p_hamper_id, p_scheduled_date, p_pickup_time, p_collector_type, p_proxy_name)` | FULFILLMENT (`Scheduled`) + PICKUP in one transaction. | none; an unknown hamper fails its foreign key (errno 1452) |
 | `sp_create_delivery(p_hamper_id, p_scheduled_date, p_departure_time, p_arrival_time, p_driver_staff_id, p_driver_volunteer_id)` | FULFILLMENT (`Scheduled`) + DELIVERY in one transaction. | `exactly one driver must be provided`, `hamper does not exist` |
 | `sp_record_pickup(p_fulfillment_id, p_status)` | Sets a pickup to `Succeeded` or `Failed`; at most one successful attempt per hamper. | `Invalid pickup status`, `Pickup fulfillment does not exist`, `Hamper already fulfilled successfully` |
-| `sp_record_delivery(p_fulfillment_id, p_status, p_arrival_time)` | Sets a delivery's status and arrival time; at most one successful attempt per hamper. Does not check the status value (#2 adds a CHECK constraint). | `Fulfillment ID does not exist`, `Hamper already fulfilled successfully` |
+| `sp_record_delivery(p_fulfillment_id, p_status, p_arrival_time)` | Sets a delivery's status and arrival time; at most one successful attempt per hamper. Does not check the status value itself; `chk_fulfillment_status` rejects an invalid one and the procedure rolls back. | `Fulfillment ID does not exist`, `Hamper already fulfilled successfully` |
 | `sp_confirm_shift(p_volunteer_id, p_shift_id)` | Adds a SIGN_UP row. | `Volunteer does not exist`, `Shift does not exist`, `Volunteer already assigned to this shift` |
 | `sp_low_stock()` | Returns `Item_ID`, `Item_Name`, `Food_Category`, `Low_Stock_Threshold`, `Quantity_On_Hand` for items whose stock, excluding lots marked Expired, is below the threshold. | none |
 
-**Events** (`db/03_events.sql`): `ev_mark_expired_lots` runs daily at 00:15 and sets `Lot_Status = 'Expired'` on lots past their expiry date. It never deletes lots.
+**Events:** `ev_mark_expired_lots` runs daily at 00:15 and sets `Lot_Status = 'Expired'` on lots past their expiry date. It never deletes lots.
 
-**Seed data** (`db/04_seed.sql`), as loaded, after the script's example UPDATE and DELETE. The emails are the sign-in emails from #5.
+**Seed data**, as loaded, after the script's example UPDATE and DELETE. The emails are the sign-in emails from #5.
 
 | Table | Rows |
 |---|---|
@@ -228,8 +226,6 @@ Verified against MySQL 26.10 on 2026-12-04. Each row names the issue that resolv
 
 | Gap | Resolved by |
 |---|---|
-| `sp_record_delivery` accepts any status value (`'Banana'` is stored); `Lot_Status` and `Donation_Type` accept any text too | #2 (CHECK constraints) |
-| The database is four scripts that must run in order, and `04_seed.sql` re-truncates the tables `01_schema.sql` just created | #2 |
 | `bcrypt` is a dependency but nothing uses it | #5 |
 | `fft_app` exists only for `localhost` and `127.0.0.1`; connections through a Docker port mapping (CI) arrive from another host and are refused | #3 (CI-only grant) |
 | Seed lot (1,1) passed its expiry date on 2026-12-01 but stays `Available` until the nightly event runs; `sp_build_hamper` already skips it by date | informational |
@@ -282,8 +278,8 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
   COMMIT;
   ```
 - **SIGNAL messages are user-facing.** The API returns them verbatim and the UI displays them, so they are short plain-English sentences with no table or column names.
-- **The script is the source of truth and stays re-runnable.** There is no migration tool. `00_create_database.sql` runs once; from #2, `db/01_foodforthought.sql` rebuilds everything every time. A new table needs its `CREATE TABLE` in dependency order and a `DROP TABLE IF EXISTS` line in the child-first drop list at the top. A new procedure needs a `DROP PROCEDURE IF EXISTS` line.
-- **Status and type vocabularies** are plain `VARCHAR` values shared by every layer. Use exactly these spellings. From #2, `chk_lot_status`, `chk_fulfillment_status` and `chk_donation_type` reject any other value, and `chk_proxy_name` already limits `Collector_Type`. The API does not re-check them.
+- **The script is the source of truth and stays re-runnable.** There is no migration tool. `00_create_database.sql` runs once; `db/01_foodforthought.sql` rebuilds everything every time and must be loaded with the `mysql` command-line client (it uses `DELIMITER`). A new table needs its `CREATE TABLE` in dependency order and a `DROP TABLE IF EXISTS` line in the child-first drop list at the top. A new procedure needs a `DROP PROCEDURE IF EXISTS` line.
+- **Status and type vocabularies** are plain `VARCHAR` values shared by every layer. Use exactly these spellings. `chk_lot_status`, `chk_fulfillment_status`, `chk_donation_type` and `chk_proxy_name` reject any other value, so the API does not re-check them.
 
   | Column | Values |
   |---|---|
@@ -344,7 +340,7 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 | `src/errors.js` | `HttpError`, `errorHandler`, `notFound` | #3 |
 | `src/validate.js` | `parseId(value, label)` returns a positive integer or throws `HttpError(400)`; `requireFields(body, names)` throws `HttpError(400, 'Missing field: <name>')` | #3 |
 | `src/middleware/auth.js` | `requireLogin`, `requireRole(...roles)` | #5 |
-| `scripts/db-reset.js` | `npm run db:reset`: runs `db/01_foodforthought.sql` (#2) through the `mysql` CLI as `DB_ADMIN_USER` | #3 |
+| `scripts/db-reset.js` | `npm run db:reset`: runs `db/01_foodforthought.sql` through the `mysql` CLI as `DB_ADMIN_USER` | #3 |
 | `test/helpers.js` | `startServer()`, `resetDb()` (#3); `login(role, email)` (#5) | #3, #5 |
 
 **Session account.** Set at sign-in (#5), read everywhere else, and returned as-is by `GET /api/auth/me`. `id` is the primary key in the role's own table (`Staff_ID`, `Volunteer_ID`, `Household_ID` or `Donor_ID`), and `name` is that row's name column.

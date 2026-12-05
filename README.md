@@ -14,17 +14,20 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before starting an issue: it covers comm
 
 ## SQL scripts
 
-Run in order, as root, against `foodforthought`:
+Run as root:
 
-1. `db/00_create_database.sql` (database + `fft_app` user)
-2. `db/01_schema.sql` (tables — write the DDL here)
-3. `db/02_procedures.sql`
-4. `db/03_events.sql`
-5. `db/04_seed.sql`
+1. Once: `db/00_create_database.sql` creates the database and the `fft_app` user.
+2. Any time you want a fresh database: `db/01_foodforthought.sql` drops and recreates the tables, stored procedures, nightly event and seed data.
 
 ```bash
-mysql -u root foodforthought < db/01_schema.sql
+mysql -u root < db/00_create_database.sql
 ```
+
+```bash
+mysql -u root foodforthought < db/01_foodforthought.sql
+```
+
+`01_foodforthought.sql` uses `DELIMITER` for the stored procedures. That is a feature of the `mysql` command-line client, so load the file from the terminal rather than from an editor.
 
 ## SQLTools in VS Code
 
@@ -35,7 +38,7 @@ Do not use port 3306 with the default MySQL protocol. Homebrew MySQL 26 uses `ca
 1. Open this folder in VS Code.
 2. SQLTools sidebar (database icon) → Connections.
 3. Connect to **FoodForThought** (root, empty password, `127.0.0.1:33060`).
-4. Open `db/01_schema.sql` → Run on Active Connection.
+4. Use it to browse tables and run queries. Rebuild the database from the terminal (see SQL scripts above).
 
 If you create the connection by hand:
 
