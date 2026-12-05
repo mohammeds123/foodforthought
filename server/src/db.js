@@ -9,6 +9,7 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: 10,
+  dateStrings: true, // DATE values arrive as "2026-12-10", not Date objects (ARCHITECTURE.md 3.3)
 });
 
 export default pool;
