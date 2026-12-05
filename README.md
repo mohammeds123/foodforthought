@@ -2,6 +2,8 @@
 
 Local food-bank app: React (`client/`), Express (`server/`), MySQL scripts (`db/`).
 
+Read [ARCHITECTURE.md](ARCHITECTURE.md) before starting an issue: it covers commands, conventions, PR standards and what is built so far.
+
 ## Run
 
 1. Start MySQL (port 3306). Homebrew MySQL is what this machine is using.
