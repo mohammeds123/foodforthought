@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #5._
+_Last updated by #6._
 
 ### 2.1 Database
 
@@ -215,9 +215,16 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | POST | `/api/auth/login` | public | `{ role, email }`. Looks up the email in the role's own table (STAFF, VOLUNTEER, HOUSEHOLD or DONOR; lowest ID if several match), starts a new session and returns `200 { role, id, name }`. `400` `Missing field: role` / `Missing field: email`, `Invalid role`, `Invalid email` (not text); `401` `Account not found` |
 | POST | `/api/auth/logout` | public | ends the session; `204` |
 | GET | `/api/auth/me` | public | `200` with the session account, or `null` when signed out |
+| GET | `/api/lookups/dietary-needs` | staff | `Need_Name`, `Need_Type`, ordered by name |
+| GET | `/api/lookups/food-items` | staff | `Item_ID`, `Item_Name`, `Food_Category`, ordered by name |
+| GET | `/api/lookups/locations` | staff | `Location_ID`, `Location_Name`, `Storage_Type`, ordered by name |
+| GET | `/api/lookups/donors` | staff | `Donor_ID`, `Donor_Name`, ordered by name |
+| GET | `/api/lookups/volunteers` | staff | `Volunteer_ID`, `Volunteer_Name`, ordered by name |
+| GET | `/api/lookups/staff` | staff, volunteer | `Staff_ID`, `Staff_Name`, ordered by name (a volunteer building a hamper names the supervising staff member) |
+| GET | `/api/lookups/households` | staff, volunteer | `Household_ID`, `Contact_Name`, ordered by name (the household picker for building hampers) |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; only `auth` has handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; only `auth` and `lookups` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -234,7 +241,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
@@ -372,6 +379,7 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 ### 3.5 Client conventions
 
 - **HTTP.** Every request goes through `src/api/client.js` (#4): `api.get(path)`, `api.post(path, body)`, `api.patch(path, body)`, `api.delete(path)`. Paths are relative to `/api` (`api.get('/households')`). The client sends and parses JSON, keeps the session cookie, and throws `ApiError` with `status` and `message` taken from `{ error }`. A `204` resolves to `null`. A response that is not JSON means the API could not be reached (Vite's proxy answers `502` when it is stopped) and throws `ApiError` with the message `The server is not responding`. Nothing else calls `fetch`.
+- **Dropdowns.** A `<select>` of donors, volunteers, staff, households, food items, locations or dietary needs gets its options from `useApi('/lookups/<name>')` (2.2). Do not add another query for dropdown options; if a form needs a list that is not there, the issue must add it to `lookups.js`.
 - **Loading data.** `useApi(path)` (#4) runs `api.get(path)` when the component mounts, when `path` changes and when `reload()` is called, and returns `{ data, error, loading, reload }`. During a reload `loading` is `true` and `data` still holds the previous result. Mutations call `api.*` in the event handler, then `reload()`.
 - **Auth state.** `useAuth()` from `src/context/useAuth.js` returns `{ account, login, logout }`; `account` is the session account (3.4) or `null`. `AuthProvider` (`src/context/AuthContext.jsx`) wraps the app and renders nothing until `GET /api/auth/me` has answered. The hook lives in its own `.js` file because a `.jsx` file that exports anything besides components fails the client lint (`react-refresh/only-export-components`).
 - **Routes.** URLs are `/login`, `/staff/...`, `/volunteer/...`, `/household/...` and `/donor/...`. `App.jsx` owns the layout and the role guards, and builds each role's section from `src/pages/portalRoutes.js`. Each role lists its pages in `src/pages/<role>/routes.jsx`, a plain array of `{ path, label, element }` whose `path` is relative to the role: `{ path: 'households', label: 'Households', element: <HouseholdsPage /> }` in `staff/routes.jsx` is `/staff/households`. The navigation bar shows the entries that have a `label`. Feature issues append to that array and do not edit `App.jsx`.
