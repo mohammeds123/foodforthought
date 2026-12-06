@@ -70,8 +70,6 @@ Versions are the ones resolved in the committed lockfiles. Do not upgrade anythi
 | Server tests | `node:test`, `node:assert/strict` | built into Node |
 | CI | GitHub Actions (`actions/checkout`, `actions/setup-node`) | v7 |
 
-`server/package.json` still lists `bcrypt` 6.0.0. Nothing uses it, because sign-in has no passwords; #5 removes it.
-
 The codebase is JavaScript (ES modules, `"type": "module"`) throughout. There is no TypeScript and therefore no typecheck step. The checks are the server tests, ESLint on the client and `vite build`.
 
 ### 1.4 Directory layout
@@ -99,7 +97,7 @@ foodforthought/
 │   │   ├── db.js                shared mysql2 pool
 │   │   ├── errors.js            HttpError, notFound, errorHandler
 │   │   ├── validate.js          parseId, requireFields
-│   │   ├── middleware/auth.js   login / role guards (sketch only until #5)
+│   │   ├── middleware/auth.js   requireLogin, requireRole
 │   │   └── routes/<resource>.js one router per resource, all mounted
 │   └── test/                    node:test files (*.test.js) and helpers.js
 └── client/                      React SPA on :5173 (Vite proxies /api to :3000)
@@ -108,10 +106,10 @@ foodforthought/
         ├── App.jsx              the router: every page renders inside Layout
         ├── index.css            base styles (3.5)
         ├── api/                 client.js (the only code that calls fetch) and useApi.js
-        ├── components/          shared UI components (Layout.jsx)
-        ├── context/             React context providers (from #5)
-        └── pages/               NotFoundPage.jsx, WelcomePage.jsx (until #5)
-            └── {staff,volunteer,household,donor}/   one folder per role
+        ├── components/          shared UI components (Layout.jsx, RequireRole.jsx)
+        ├── context/             AuthContext.jsx (AuthProvider) and useAuth.js
+        └── pages/               HomePage, LoginPage, NotFoundPage and portalRoutes.js
+            └── {staff,volunteer,household,donor}/   one folder per role, each with routes.jsx
 ```
 
 ### 1.5 Getting started
@@ -148,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #4._
+_Last updated by #5._
 
 ### 2.1 Database
 
@@ -214,24 +212,29 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | Method | Path | Access | Behaviour |
 |---|---|---|---|
 | GET | `/api/health` | public | `200 {"ok":true}` when MySQL answers `SELECT 1` |
+| POST | `/api/auth/login` | public | `{ role, email }`. Looks up the email in the role's own table (STAFF, VOLUNTEER, HOUSEHOLD or DONOR; lowest ID if several match), starts a new session and returns `200 { role, id, name }`. `400` `Missing field: role` / `Missing field: email`, `Invalid role`, `Invalid email` (not text); `401` `Account not found` |
+| POST | `/api/auth/logout` | public | ends the session; `204` |
+| GET | `/api/auth/me` | public | `200` with the session account, or `null` when signed out |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>` and have no handlers yet; each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` is still a commented sketch (#5).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; only `auth` has handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
 | Path | Access | Page |
 |---|---|---|
-| `/` | public | `WelcomePage`: a short welcome and the server status from `GET /api/health` ("Server: OK" or the error message). #5 replaces it. |
+| `/` | public | redirects to `/login` |
+| `/login` | public | `LoginPage`: role dropdown (Staff, Volunteer, Household, Donor), email, and the server's error message on failure. A signed-in user is sent on to their home page. |
+| `/staff`, `/volunteer`, `/household`, `/donor` | that role | `HomePage`: "Signed in as Jordan Lee (staff)" |
 | any other path | public | `NotFoundPage` |
 
-Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`, and an empty navigation area that #5 fills. `src/context/` and `src/pages/<role>/` are still empty (`.gitkeep`).
+Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`). All four `routes.jsx` arrays are still empty.
 
 ### 2.4 Tooling & CI
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
@@ -245,7 +248,6 @@ Verified against MySQL 26.10 on 2026-12-04. Each row names the issue that resolv
 
 | Gap | Resolved by |
 |---|---|
-| `bcrypt` is a dependency but nothing uses it | #5 |
 | Seed lot (1,1) passed its expiry date on 2026-12-01 but stays `Available` until the nightly event runs; `sp_build_hamper` already skips it by date | informational |
 
 ---
@@ -312,7 +314,7 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 ### 3.3 API conventions
 
 - **Routing.** One router per resource in `server/src/routes/<resource>.js`, mounted at `/api/<resource>`. All eleven routers are mounted in `app.js` (`auth`, `lookups`, `households`, `donors`, `donations`, `inventory`, `hampers`, `fulfillments`, `volunteers`, `shifts`, `reports`). Feature issues add handlers to their own router and never edit the mount list in `app.js`. Register literal paths (`/me`, `/mine`) before parameter paths (`/:id`).
-- **Access.** Every handler is wrapped in `requireLogin` or `requireRole(...)` (#5). The only public endpoints are `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`.
+- **Access.** Every handler is wrapped in `requireLogin` or `requireRole(...)` from `middleware/auth.js`: signed out gives `401 Login required`, a role not in the list gives `403 Forbidden`. The only public endpoints are `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`.
 - **Identity comes from the session.** "My" data (my donations, my hampers, my deliveries, my contact info) uses `req.session.account.id`, never an ID from the body or the URL. The same goes for the staff member recorded on a donation, hamper or shift.
 - **Requests.** JSON bodies with camelCase keys, e.g. `{ "householdId": 1, "scheduledDate": "2026-12-10" }`. Check them with the helpers in `validate.js`: `parseId` for IDs and `requireFields` for required fields. Allowed status and type values are left to the CHECK constraints.
 - **SQL.** Always `pool.query(sql, params)` with `?` placeholders; never interpolate values into SQL strings. List columns explicitly (no `SELECT *`). Give computed columns a `Pascal_Snake` alias in SQL (`COUNT(*) AS Item_Count`). Where Report 3 gives a function's query, use that query.
@@ -359,7 +361,7 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 | `src/validate.js` | `parseId(value, label)` returns a positive integer from a string such as `'7'` or a number, or throws `HttpError(400, 'Invalid <label>')`; `requireFields(body, names)` throws `HttpError(400, 'Missing field: <name>')` for the first field that is absent, `null` or blank | #3 |
 | `src/middleware/auth.js` | `requireLogin`, `requireRole(...roles)` | #5 |
 | `scripts/db-reset.js` | `npm run db:reset`: pipes `db/01_foodforthought.sql` through the `mysql` CLI as `DB_ADMIN_USER` (password in `MYSQL_PWD`); exits 1 on any error | #3 |
-| `test/helpers.js` | `startServer()` returns `{ baseUrl, close }`: `baseUrl` ends in `/api`, and `close()` stops the server and ends the MySQL pool. `resetDb()` runs `scripts/db-reset.js` (#3). `login(role, email)` (#5) | #3, #5 |
+| `test/helpers.js` | `startServer()` returns `{ baseUrl, close }`: `baseUrl` ends in `/api`, and `close()` stops the server and ends the MySQL pool. `resetDb()` runs `scripts/db-reset.js` (#3). `login(role, email)` signs in through the API and returns the `Cookie` header to send, e.g. `'connect.sid=s%3A...'` (#5) | #3, #5 |
 
 **Session account.** Set at sign-in (#5), read everywhere else, and returned as-is by `GET /api/auth/me`. `id` is the primary key in the role's own table (`Staff_ID`, `Volunteer_ID`, `Household_ID` or `Donor_ID`), and `name` is that row's name column.
 
@@ -371,8 +373,8 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 
 - **HTTP.** Every request goes through `src/api/client.js` (#4): `api.get(path)`, `api.post(path, body)`, `api.patch(path, body)`, `api.delete(path)`. Paths are relative to `/api` (`api.get('/households')`). The client sends and parses JSON, keeps the session cookie, and throws `ApiError` with `status` and `message` taken from `{ error }`. A `204` resolves to `null`. A response that is not JSON means the API could not be reached (Vite's proxy answers `502` when it is stopped) and throws `ApiError` with the message `The server is not responding`. Nothing else calls `fetch`.
 - **Loading data.** `useApi(path)` (#4) runs `api.get(path)` when the component mounts, when `path` changes and when `reload()` is called, and returns `{ data, error, loading, reload }`. During a reload `loading` is `true` and `data` still holds the previous result. Mutations call `api.*` in the event handler, then `reload()`.
-- **Auth state.** `useAuth()` from `src/context/AuthContext.jsx` (#5) returns `{ account, login, logout }`.
-- **Routes.** URLs are `/login`, `/staff/...`, `/volunteer/...`, `/household/...` and `/donor/...`. `App.jsx` owns the layout and the role guards (#5). Each role lists its pages in `src/pages/<role>/routes.jsx`, a plain array of `{ path, label, element }`. The navigation bar shows the entries that have a `label`. Feature issues append to that array and do not edit `App.jsx`.
+- **Auth state.** `useAuth()` from `src/context/useAuth.js` returns `{ account, login, logout }`; `account` is the session account (3.4) or `null`. `AuthProvider` (`src/context/AuthContext.jsx`) wraps the app and renders nothing until `GET /api/auth/me` has answered. The hook lives in its own `.js` file because a `.jsx` file that exports anything besides components fails the client lint (`react-refresh/only-export-components`).
+- **Routes.** URLs are `/login`, `/staff/...`, `/volunteer/...`, `/household/...` and `/donor/...`. `App.jsx` owns the layout and the role guards, and builds each role's section from `src/pages/portalRoutes.js`. Each role lists its pages in `src/pages/<role>/routes.jsx`, a plain array of `{ path, label, element }` whose `path` is relative to the role: `{ path: 'households', label: 'Households', element: <HouseholdsPage /> }` in `staff/routes.jsx` is `/staff/households`. The navigation bar shows the entries that have a `label`. Feature issues append to that array and do not edit `App.jsx`.
 - **Files.** Components and pages are PascalCase `.jsx`, one component per file. Routed pages are named `<Name>Page.jsx` and live in their role's folder. A page that two roles share lives in the first role's folder and is listed in both roles' `routes.jsx`. Shared components go in `src/components/`. Non-component modules are camelCase `.js`.
 - **Keep components plain.** Use function components with `useState` and `useApi`. Use ordinary HTML forms and tables, and no other state library. Write a form inline in its page unless two pages need it.
 - **Errors in the UI.** Show `error.message` verbatim next to the form or table that failed; SIGNAL messages are written for users.
@@ -384,7 +386,7 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 - Server tests use `node:test` and `node:assert/strict`, in `server/test/<resource>.test.js`. `npm test` runs every `test/*.test.js` **serially** (`--test-concurrency=1`) against your local `foodforthought` database. `helpers.js` is not a test file.
 - **`npm test` wipes and reloads your local database** from `db/01_foodforthought.sql`. Do not keep data you care about in it.
 - Every test file that uses the database calls `await resetDb()` and then `startServer()` in `before()`, and `close()` in `after()`; without `close()` the open MySQL connections keep the test file from finishing. Tests inside one file may build on each other in order; files never depend on each other.
-- Drive the real HTTP API: `const { baseUrl, close } = await startServer()`, then ``fetch(`${baseUrl}/households`)``. Sign in with `login(role, email)` (#5), which returns the cookie header to send. Extra fixtures may be arranged with direct SQL through `pool`; assertions go through HTTP.
+- Drive the real HTTP API: `const { baseUrl, close } = await startServer()`, then ``fetch(`${baseUrl}/households`)``. Sign in with ``const cookie = await login('staff', 'jordan@fft.local')`` and send `{ headers: { Cookie: cookie } }`. Extra fixtures may be arranged with direct SQL through `pool`; assertions go through HTTP.
 - What to test for each endpoint: one success case, plus each error the issue lists (SIGNAL messages, 404s, invalid values). For access control, test one endpoint per router: signed out gives 401 and a wrong role gives 403. The guards themselves are tested once, in #5.
 - Assert on specific seed rows or on changes the test caused, never on total row counts (seed data only grows).
 - Do not rely on seed dates being in the future. If a test needs unexpired or upcoming data, insert it inside the test relative to `CURDATE()`.

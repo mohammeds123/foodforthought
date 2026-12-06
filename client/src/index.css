@@ -51,6 +51,7 @@ a {
 }
 
 .app-nav {
+  flex: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -59,6 +60,21 @@ a {
 
 .app-nav a {
   color: #fff;
+}
+
+.app-nav a.active {
+  font-weight: 700;
+}
+
+/* Sign out sits at the right-hand end of the header. */
+.app-nav button {
+  margin-left: auto;
+  border-color: #fff;
+  background: transparent;
+}
+
+.app-nav button:hover {
+  background: var(--accent-dark);
 }
 
 .app-main {
