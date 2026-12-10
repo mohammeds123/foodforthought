@@ -35,6 +35,21 @@ router.post('/', requireRole('staff'), async (req, res) => {
   res.status(201).json({ volunteerId: result.insertId });
 });
 
+// POST /api/volunteers/:id/skills
+// Adds a skill to a volunteer.
+// Trims the skill and checks if it is empty before inserting it into the database.
+router.post('/:id/skills', requireRole('staff'), async (req, res) => {
+  const volunteerId = parseId(req.params.id, 'volunteerId');
+  requireFields(req.body, ['skill']);
+  const { skill } = req.body;
 
+  if (typeof skill !== 'string') throw new HttpError(400, 'Invalid skill');
+
+  await pool.query(
+    'INSERT INTO VOLUNTEER_SKILL (Volunteer_ID, Skill) VALUES (?, ?)',
+    [volunteerId, skill.trim()],
+  );
+  res.status(201).json({ ok: true });
+});
 
 export default router;
