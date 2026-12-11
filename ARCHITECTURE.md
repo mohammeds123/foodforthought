@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #6._
+_Last updated by #10._
 
 ### 2.1 Database
 
@@ -222,9 +222,13 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/lookups/volunteers` | staff | `Volunteer_ID`, `Volunteer_Name`, ordered by name |
 | GET | `/api/lookups/staff` | staff, volunteer | `Staff_ID`, `Staff_Name`, ordered by name (a volunteer building a hamper names the supervising staff member) |
 | GET | `/api/lookups/households` | staff, volunteer | `Household_ID`, `Contact_Name`, ordered by name (the household picker for building hampers) |
+| POST | `/api/hampers` | staff, volunteer | `{ householdId, staffId }` → `CALL sp_build_hamper(householdId, <staff ID>)` → `201 { ok: true }` (staff uses session ID; volunteer requires `staffId`). SIGNAL messages → `400` |
+| GET | `/api/hampers` | staff, volunteer | `Hamper_ID`, `Build_Date`, `Household_ID`, `Contact_Name`, `Staff_Name`, `Item_Count` (sum of `Quantity_Taken`), newest first |
+| GET | `/api/hampers/mine` | household | session household's hampers (`Hamper_ID`, `Build_Date`, `Status`, `Scheduled_Date`, `Fulfillment_Type`, `Pickup_Time`, `Departure_Time`, `Arrival_Time`), one row per attempt (nulls when none), newest first |
+| GET | `/api/hampers/:id` | staff, volunteer | `{ hamper, items }` packing list (`hamper`: `Hamper_ID`, `Build_Date`, `Contact_Name`, `Staff_Name`; `items`: `Item_Name`, `Food_Category`, `Donation_ID`, `Lot_Line_No`, `Location_Name`, `Quantity_Taken`), or `404 Hamper not found` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; only `auth` and `lookups` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups` and `hampers` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -233,15 +237,18 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; onl
 | `/` | public | redirects to `/login` |
 | `/login` | public | `LoginPage`: role dropdown (Staff, Volunteer, Household, Donor), email, and the server's error message on failure. A signed-in user is sent on to their home page. |
 | `/staff`, `/volunteer`, `/household`, `/donor` | that role | `HomePage`: "Signed in as Jordan Lee (staff)" |
+| `/staff/hampers`, `/volunteer/hampers` | staff, volunteer | `pages/staff/HampersPage.jsx`: build-hamper form (with supervising staff picker for volunteers) and hampers table with packing-list links (nav label "Hampers") |
+| `/staff/hampers/:id`, `/volunteer/hampers/:id` | staff, volunteer | `pages/staff/HamperDetailPage.jsx`: hamper summary and packing list |
+| `/household/hampers` | household | `pages/household/HampersPage.jsx`: signed-in household's hampers with pickup/delivery status (nav label "My hampers") |
 | any other path | public | `NotFoundPage` |
 
-Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`). All four `routes.jsx` arrays are still empty.
+Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`). `donor/routes.jsx` is still empty.
 
 ### 2.4 Tooling & CI
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `hampers` (#10).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
