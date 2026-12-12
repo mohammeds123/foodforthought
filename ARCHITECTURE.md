@@ -267,9 +267,14 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/household/contact` | household | `pages/household/ContactPage.jsx`: contact form prefilled from `/api/households/me` (nav label "Contact info") |
 | `/staff/fulfillments` | staff | `pages/staff/FulfillmentsPage.jsx`: "Schedule pickup" form (proxy name shown only for Proxy), "Schedule delivery" form (one driver dropdown of staff and volunteers), and the attempts table with Succeeded / Failed buttons (plus an arrival time for deliveries) on scheduled attempts (nav label "Fulfillments") |
 | `/volunteer/deliveries` | volunteer | `pages/volunteer/DeliveriesPage.jsx`: the volunteer's deliveries with addresses, and Succeeded / Failed buttons with an arrival time on scheduled ones (nav label "My deliveries") |
+| `/staff/donations` | staff | `pages/staff/DonationsPage.jsx`: donations list, record-donation form (an amount field for Funds and Mixed, date defaults to today) and add-donor form that reloads the donor dropdown (nav label "Donations") |
+| `/staff/donations/:id` | staff | `pages/staff/DonationDetailPage.jsx`: the donation's inventory lots and an add-inventory-lot form |
+| `/donor/donations` | donor | `pages/donor/DonationsPage.jsx`: the signed-in donor's donations, each row linking to its lots (nav label "My donations") |
+| `/donor/donations/:id` | donor | `pages/donor/DonationDetailPage.jsx`: the donation's inventory lots |
+| `/donor/contact` | donor | `pages/donor/ContactPage.jsx`: email and phone form prefilled from `/api/donors/me` (nav label "Contact info") |
 | any other path | public | `NotFoundPage` |
 
-Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`). `donor/routes.jsx` is still empty.
+Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`).
 
 ### 2.4 Tooling & CI
 
