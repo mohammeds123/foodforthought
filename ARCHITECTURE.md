@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #12._
+_Last updated by #13._
 
 ### 2.1 Database
 
@@ -258,10 +258,12 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/inventory/expiring` | staff | the same columns for `Available` lots with stock whose `Expiry_Date` is from today through 7 days from today, soonest first |
 | GET | `/api/inventory/low-stock` | staff | the rows of `CALL sp_low_stock()`; `Quantity_On_Hand` arrives as a DECIMAL string (3.3) |
 | PATCH | `/api/inventory/lots/:donationId/:lotLineNo` | staff | `{ lotStatus }` → the Report 3 `UPDATE INVENTORY_LOT SET Lot_Status = ?` → `200 { ok: true }`, including when the status is unchanged, or `404 Lot not found` when the lot does not exist; `chk_lot_status` → `400` |
+| GET | `/api/reports/donations` | staff | Report 3 "Donations Report": per month and type, `Month` (`YYYY-MM`), `Donation_Type`, `Donation_Count`, `Total_Funds` (sum of `Fund_Amount` as a DECIMAL string, `"0.00"` when none), newest month first |
+| GET | `/api/reports/inventory` | staff | Report 3 "Inventory Report": per food item, `Item_Name`, `Food_Category`, `Low_Stock_Threshold`, `Quantity_Available` (stock in `Available` lots, 0 when none), `Lot_Count` (`Available` lots), ordered by category, then name |
+| GET | `/api/reports/deliveries` | staff | Report 3 "Deliveries Report": `Fulfillment_Type` (`Pickup` or `Delivery`), `Status`, `Attempt_Count`, ordered by type, then status |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `inventory`, `households`, `hampers` `fulfillments`, `shifts` and `volunteers` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
-
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `inventory`, `households`, `hampers`, `fulfillments`, `shifts`, `volunteers` and `reports` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 ### 2.3 UI routes
 
 | Path | Access | Page |
@@ -286,6 +288,7 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/donor/donations` | donor | `pages/donor/DonationsPage.jsx`: the signed-in donor's donations, each row linking to its lots (nav label "My donations") |
 | `/donor/donations/:id` | donor | `pages/donor/DonationDetailPage.jsx`: the donation's inventory lots |
 | `/donor/contact` | donor | `pages/donor/ContactPage.jsx`: email and phone form prefilled from `/api/donors/me` (nav label "Contact info") |
+| `/staff/reports` | staff | `pages/staff/ReportsPage.jsx`: donations, inventory and deliveries report tables (nav label "Reports") |
 | any other path | public | `NotFoundPage` |
 
 Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`).
@@ -294,7 +297,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11). `volunteers` and `shifts` (#12).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11), `volunteers` and `shifts` (#12), `reports` (#13).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
