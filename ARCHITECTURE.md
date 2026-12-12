@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #10._
+_Last updated by #11._
 
 ### 2.1 Database
 
@@ -226,9 +226,15 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/hampers` | staff, volunteer | `Hamper_ID`, `Build_Date`, `Household_ID`, `Contact_Name`, `Staff_Name`, `Item_Count` (sum of `Quantity_Taken`), newest first |
 | GET | `/api/hampers/mine` | household | session household's hampers (`Hamper_ID`, `Build_Date`, `Status`, `Scheduled_Date`, `Fulfillment_Type`, `Pickup_Time`, `Departure_Time`, `Arrival_Time`), one row per attempt (nulls when none), newest first |
 | GET | `/api/hampers/:id` | staff, volunteer | `{ hamper, items }` packing list (`hamper`: `Hamper_ID`, `Build_Date`, `Contact_Name`, `Staff_Name`; `items`: `Item_Name`, `Food_Category`, `Donation_ID`, `Lot_Line_No`, `Location_Name`, `Quantity_Taken`), or `404 Hamper not found` |
+| GET | `/api/fulfillments` | staff | every attempt, newest first (`Scheduled_Date`, then `Fulfillment_ID`): `Fulfillment_ID`, `Fulfillment_Type` (`Pickup` or `Delivery`), `Status`, `Scheduled_Date`, `Hamper_ID`, `Contact_Name`, `Pickup_Time`, `Collector_Type`, `Proxy_Name`, `Departure_Time`, `Arrival_Time`, `Driver_Name` (staff or volunteer name) |
+| GET | `/api/fulfillments/mine` | volunteer | Report 3 "View My Deliveries" for the session's volunteer: `Fulfillment_ID`, `Scheduled_Date`, `Status`, `Contact_Name`, `Street`, `City`, `Postal_Code`, `Departure_Time`, `Arrival_Time`, newest first |
+| POST | `/api/fulfillments/pickup` | staff | `{ hamperId, scheduledDate, pickupTime, collectorType, proxyName }` (all but `proxyName` required) → `CALL sp_create_pickup` → `201 { ok: true }`. Unknown hamper → `400 Referenced record does not exist`; `chk_proxy_name` → `400` |
+| POST | `/api/fulfillments/delivery` | staff | `{ hamperId, scheduledDate, departureTime, arrivalTime, driverStaffId, driverVolunteerId }` (`arrivalTime` optional; give one driver ID) → `CALL sp_create_delivery` → `201 { ok: true }`. SIGNAL messages → `400` |
+| PATCH | `/api/fulfillments/:id/pickup` | staff | `{ status }` → `CALL sp_record_pickup` → `200 { ok: true }`. SIGNAL messages → `400` |
+| PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups` and `hampers` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -240,6 +246,8 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/staff/hampers`, `/volunteer/hampers` | staff, volunteer | `pages/staff/HampersPage.jsx`: build-hamper form (with supervising staff picker for volunteers) and hampers table with packing-list links (nav label "Hampers") |
 | `/staff/hampers/:id`, `/volunteer/hampers/:id` | staff, volunteer | `pages/staff/HamperDetailPage.jsx`: hamper summary and packing list |
 | `/household/hampers` | household | `pages/household/HampersPage.jsx`: signed-in household's hampers with pickup/delivery status (nav label "My hampers") |
+| `/staff/fulfillments` | staff | `pages/staff/FulfillmentsPage.jsx`: "Schedule pickup" form (proxy name shown only for Proxy), "Schedule delivery" form (one driver dropdown of staff and volunteers), and the attempts table with Succeeded / Failed buttons (plus an arrival time for deliveries) on scheduled attempts (nav label "Fulfillments") |
+| `/volunteer/deliveries` | volunteer | `pages/volunteer/DeliveriesPage.jsx`: the volunteer's deliveries with addresses, and Succeeded / Failed buttons with an arrival time on scheduled ones (nav label "My deliveries") |
 | any other path | public | `NotFoundPage` |
 
 Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`). `donor/routes.jsx` is still empty.
@@ -248,7 +256,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `hampers` (#10).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `hampers` (#10), `fulfillments` (#11).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
@@ -263,6 +271,7 @@ Verified against MySQL 26.10 on 2026-12-04. Each row names the issue that resolv
 | Gap | Resolved by |
 |---|---|
 | Seed lot (1,1) passed its expiry date on 2026-12-01 but stays `Available` until the nightly event runs; `sp_build_hamper` already skips it by date | informational |
+| `sp_record_delivery` accepts `Scheduled` as a status, so `PATCH /api/fulfillments/:id/delivery` with `{ "status": "Scheduled" }` sets a recorded delivery back to Scheduled and clears its arrival time (`sp_record_pickup` rejects the same value with `Invalid pickup status`). Verified 2026-12-12 | needs an issue (procedure change) |
 
 ---
 
