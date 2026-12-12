@@ -1,5 +1,6 @@
 import HamperDetailPage from '../staff/HamperDetailPage.jsx';
 import HampersPage from '../staff/HampersPage.jsx';
+import DeliveriesPage from './DeliveriesPage.jsx';
 
 // Volunteer portal pages, shown under /volunteer.
 // Each entry is { path, label, element }. Entries with a label appear in the navigation bar
@@ -7,6 +8,7 @@ import HampersPage from '../staff/HampersPage.jsx';
 const routes = [
   { path: 'hampers', label: 'Hampers', element: <HampersPage /> },
   { path: 'hampers/:id', element: <HamperDetailPage /> },
+  { path: 'deliveries', label: 'My deliveries', element: <DeliveriesPage /> },
 ];
 
 export default routes;
