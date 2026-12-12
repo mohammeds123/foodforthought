@@ -106,7 +106,7 @@ foodforthought/
         ├── App.jsx              the router: every page renders inside Layout
         ├── index.css            base styles (3.5)
         ├── api/                 client.js (the only code that calls fetch) and useApi.js
-        ├── components/          shared UI components (Layout.jsx, RequireRole.jsx)
+        ├── components/          shared UI components (Layout.jsx, RequireRole.jsx, ContactForm.jsx, InventoryLotTable.jsx)
         ├── context/             AuthContext.jsx (AuthProvider) and useAuth.js
         └── pages/               HomePage, LoginPage, NotFoundPage and portalRoutes.js
             └── {staff,volunteer,household,donor}/   one folder per role, each with routes.jsx
@@ -223,8 +223,8 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/lookups/staff` | staff, volunteer | `Staff_ID`, `Staff_Name`, ordered by name (a volunteer building a hamper names the supervising staff member) |
 | GET | `/api/lookups/households` | staff, volunteer | `Household_ID`, `Contact_Name`, ordered by name (the household picker for building hampers) |
 | POST | `/api/donors` | staff | `{ donorName, donorType, email, phone }` (`donorName` required) → `201 { donorId }` |
-| GET | `/api/donors/me` | donor | session donor's `Donor_Name`, `Donor_Type`, `Email`, `Phone` |
-| PATCH | `/api/donors/me` | donor | any of `{ email, phone }`; other keys are ignored (so `Donor_Name` cannot change) → `200 { ok: true }` |
+| GET | `/api/donors/me` | donor | session donor's `Donor_Name`, `Donor_Type`, `Email`, `Phone`, or `404 Donor not found` |
+| PATCH | `/api/donors/me` | donor | any of `{ email, phone }`; other keys are ignored (so `Donor_Name` cannot change) → `200 { ok: true }`, or `404 Donor not found` when the row no longer exists |
 | POST | `/api/donations` | staff | `{ donorId, donationType, fundAmount, dateReceived }` (`fundAmount` and `dateReceived` optional; `Date_Received = COALESCE(?, CURDATE())`; `Staff_ID` comes from the session) → `201 { donationId }`; `chk_donation_type` and `chk_fund_amount` → `400` |
 | GET | `/api/donations` | staff | `Donation_ID`, `Date_Received`, `Donation_Type`, `Fund_Amount`, `Donor_Name`, `Staff_Name`, `Lot_Count`, newest first |
 | GET | `/api/donations/mine` | donor | the Report 3 "View My Donations" query: `Donation_ID`, `Date_Received`, `Donation_Type`, `Fund_Amount`, ordered by `Date_Received` descending |
@@ -233,7 +233,7 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/households` | staff | `Household_ID`, `Contact_Name`, `Phone`, `Email`, `City`, `Household_Size`, `Registration_Date`, `Duplicate_Flag`, ordered by `Contact_Name` |
 | POST | `/api/households` | staff | `{ contactName, phone, email, street, city, postalCode, householdSize }` (`contactName` required) → Report 3 INSERT with `Registration_Date = CURDATE()` → `201 { householdId }`; `householdSize` 0 → `400` from `chk_household_size` |
 | GET | `/api/households/me` | household | session household's `Contact_Name`, `Phone`, `Email`, `Street`, `City`, `Postal_Code` |
-| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }` |
+| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }`, or `404 Household not found` when the row no longer exists |
 | GET | `/api/households/:id` | staff | every `HOUSEHOLD` column, or `404 Household not found` |
 | GET | `/api/households/:id/needs` | staff | `Need_Name`, `Need_Type`, ordered by name |
 | POST | `/api/households/:id/needs` | staff | `{ needName }` → `201 { ok: true }`; unknown household or need → `400 Referenced record does not exist`; already assigned → `409 Already exists` |
@@ -406,6 +406,7 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 | `src/server.js` | starts `app` on `PORT` | #3 |
 | `src/errors.js` | `HttpError`, `errorHandler`, `notFound` | #3 |
 | `src/validate.js` | `parseId(value, label)` returns a positive integer from a string such as `'7'` or a number, or throws `HttpError(400, 'Invalid <label>')`; `requireFields(body, names)` throws `HttpError(400, 'Missing field: <name>')` for the first field that is absent, `null` or blank | #3 |
+| `src/update.js` | `updateColumns(table, idColumn, id, columns, body, notFoundMessage)` updates only the allowed columns present in `body` and throws `HttpError(404, notFoundMessage)` when no row matches | #8 |
 | `src/middleware/auth.js` | `requireLogin`, `requireRole(...roles)` | #5 |
 | `scripts/db-reset.js` | `npm run db:reset`: pipes `db/01_foodforthought.sql` through the `mysql` CLI as `DB_ADMIN_USER` (password in `MYSQL_PWD`); exits 1 on any error | #3 |
 | `test/helpers.js` | `startServer()` returns `{ baseUrl, close }`: `baseUrl` ends in `/api`, and `close()` stops the server and ends the MySQL pool. `resetDb()` runs `scripts/db-reset.js` (#3). `login(role, email)` signs in through the API and returns the `Cookie` header to send, e.g. `'connect.sid=s%3A...'` (#5) | #3, #5 |

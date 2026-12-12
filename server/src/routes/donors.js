@@ -1,7 +1,9 @@
 // /api/donors: add donors and donor contact info.
 import { Router } from 'express';
 import pool from '../db.js';
+import { HttpError } from '../errors.js';
 import { requireRole } from '../middleware/auth.js';
+import { updateColumns } from '../update.js';
 import { requireFields } from '../validate.js';
 
 const router = Router();
@@ -33,24 +35,19 @@ router.get('/me', requireRole('donor'), async (req, res) => {
      WHERE Donor_ID = ?`,
     [req.session.account.id],
   );
+  if (rows.length === 0) throw new HttpError(404, 'Donor not found');
   res.json(rows[0]);
 });
 
 router.patch('/me', requireRole('donor'), async (req, res) => {
-  const body = req.body ?? {};
-  const assignments = [];
-  const params = [];
-  for (const [field, column] of Object.entries(CONTACT_COLUMNS)) {
-    if (Object.hasOwn(body, field)) {
-      assignments.push(`${column} = ?`);
-      params.push(body[field]);
-    }
-  }
-
-  if (assignments.length > 0) {
-    params.push(req.session.account.id);
-    await pool.query(`UPDATE DONOR SET ${assignments.join(', ')} WHERE Donor_ID = ?`, params);
-  }
+  await updateColumns(
+    'DONOR',
+    'Donor_ID',
+    req.session.account.id,
+    CONTACT_COLUMNS,
+    req.body,
+    'Donor not found',
+  );
   res.json({ ok: true });
 });
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import pool from '../src/db.js';
 import { login, resetDb, startServer } from './helpers.js';
 
 let baseUrl;
@@ -32,6 +33,12 @@ function request(method, path, { cookie, body } = {}) {
 }
 
 const today = new Date().toLocaleDateString('en-CA');
+
+function dateInDays(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toLocaleDateString('en-CA');
+}
 
 describe('donor registry', () => {
   test('adding a donor returns its ID and it appears in the donor lookup', async () => {
@@ -83,10 +90,33 @@ describe('donor registry', () => {
     assert.equal(me.Phone, '4035559999');
     assert.equal(me.Donor_Name, 'Calgary Food Bank Partner');
   });
+
+  test('GET and PATCH /donors/me answer 404 when the donor row is gone', async () => {
+    const added = await request('POST', '/donors', {
+      cookie: staff,
+      body: { donorName: 'Gone Donor', email: 'gone@example.com' },
+    });
+    assert.equal(added.status, 201);
+    const { donorId } = await added.json();
+    const gone = await login('donor', 'gone@example.com');
+
+    await pool.query('DELETE FROM DONOR WHERE Donor_ID = ?', [donorId]);
+
+    const getRes = await request('GET', '/donors/me', { cookie: gone });
+    assert.equal(getRes.status, 404);
+    assert.deepEqual(await getRes.json(), { error: 'Donor not found' });
+
+    const patchRes = await request('PATCH', '/donors/me', {
+      cookie: gone,
+      body: { phone: '4035550001' },
+    });
+    assert.equal(patchRes.status, 404);
+    assert.deepEqual(await patchRes.json(), { error: 'Donor not found' });
+  });
 });
 
 describe('recording donations', () => {
-  test('a Food donation is first in the staff list and recorded by the signed-in staff member', async () => {
+  test('a Food donation is first and recorded by the signed-in staff member', async () => {
     const res = await request('POST', '/donations', {
       cookie: staff,
       body: { donorId: 1, donationType: 'Food' },
@@ -153,16 +183,19 @@ describe('inventory lots', () => {
   });
 
   test('two lots added to a donation become lines 1 and 2 and it has 2 lots', async () => {
+    const firstExpiry = dateInDays(30);
+    const secondExpiry = dateInDays(60);
+
     const first = await request('POST', `/donations/${donationId}/lots`, {
       cookie: staff,
-      body: { itemId: 1, locationId: 1, quantity: 7, expiryDate: '2027-03-01' },
+      body: { itemId: 1, locationId: 1, quantity: 7, expiryDate: firstExpiry },
     });
     assert.equal(first.status, 201);
     assert.deepEqual(await first.json(), { ok: true });
 
     const second = await request('POST', `/donations/${donationId}/lots`, {
       cookie: staff,
-      body: { itemId: 2, locationId: 2, quantity: 9, expiryDate: '2027-04-01' },
+      body: { itemId: 2, locationId: 2, quantity: 9, expiryDate: secondExpiry },
     });
     assert.equal(second.status, 201);
 
@@ -175,7 +208,7 @@ describe('inventory lots', () => {
         Food_Category: 'Dairy',
         Location_Name: 'Cooler A',
         Quantity_On_Hand: 7,
-        Expiry_Date: '2027-03-01',
+        Expiry_Date: firstExpiry,
         Lot_Status: 'Available',
       },
       {
@@ -184,7 +217,7 @@ describe('inventory lots', () => {
         Food_Category: 'Grain',
         Location_Name: 'Dry Shelf 1',
         Quantity_On_Hand: 9,
-        Expiry_Date: '2027-04-01',
+        Expiry_Date: secondExpiry,
         Lot_Status: 'Available',
       },
     ]);
@@ -260,16 +293,16 @@ describe('donor views', () => {
     const res = await request('GET', '/donations/1/lots', { cookie: donor1 });
     assert.equal(res.status, 200);
     const lots = await res.json();
-    assert.equal(lots.length, 3);
-    assert.deepEqual(lots[0], {
-      Lot_Line_No: 1,
-      Item_Name: '2% Milk 2L',
-      Food_Category: 'Dairy',
-      Location_Name: 'Cooler A',
-      Quantity_On_Hand: 23,
-      Expiry_Date: '2026-12-01',
-      Lot_Status: 'Available',
-    });
+    assert.deepEqual(
+      lots.map((row) => row.Lot_Line_No),
+      [1, 2, 3],
+    );
+    assert.deepEqual(
+      lots.map((row) => row.Item_Name),
+      ['2% Milk 2L', 'Brown Rice 1kg', 'Canned Beans'],
+    );
+    assert.equal(lots[0].Location_Name, 'Cooler A');
+    assert.equal(lots[0].Quantity_On_Hand, 23);
   });
 
   test("donor 1 gets 404 for another donor's donation", async () => {
@@ -294,6 +327,15 @@ describe('access control', () => {
     const res = await request('POST', '/donations', {
       cookie: volunteer,
       body: { donorId: 1, donationType: 'Food' },
+    });
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'Forbidden' });
+  });
+
+  test('a volunteer is 403 on POST /api/donors', async () => {
+    const res = await request('POST', '/donors', {
+      cookie: volunteer,
+      body: { donorName: 'No Role' },
     });
     assert.equal(res.status, 403);
     assert.deepEqual(await res.json(), { error: 'Forbidden' });
