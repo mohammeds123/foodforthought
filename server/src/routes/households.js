@@ -3,6 +3,7 @@ import { Router } from 'express';
 import pool from '../db.js';
 import { HttpError } from '../errors.js';
 import { requireRole } from '../middleware/auth.js';
+import { updateColumns } from '../update.js';
 import { parseId, requireFields } from '../validate.js';
 
 const router = Router();
@@ -67,23 +68,14 @@ router.get('/me', requireRole('household'), async (req, res) => {
 });
 
 router.patch('/me', requireRole('household'), async (req, res) => {
-  const body = req.body ?? {};
-  const assignments = [];
-  const params = [];
-  for (const [field, column] of Object.entries(CONTACT_COLUMNS)) {
-    if (Object.hasOwn(body, field)) {
-      assignments.push(`${column} = ?`);
-      params.push(body[field]);
-    }
-  }
-
-  if (assignments.length > 0) {
-    params.push(req.session.account.id);
-    await pool.query(
-      `UPDATE HOUSEHOLD SET ${assignments.join(', ')} WHERE Household_ID = ?`,
-      params,
-    );
-  }
+  await updateColumns(
+    'HOUSEHOLD',
+    'Household_ID',
+    req.session.account.id,
+    CONTACT_COLUMNS,
+    req.body,
+    'Household not found',
+  );
   res.json({ ok: true });
 });
 

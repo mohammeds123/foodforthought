@@ -1,3 +1,5 @@
+import DonationDetailPage from './DonationDetailPage.jsx';
+import DonationsPage from './DonationsPage.jsx';
 import FulfillmentsPage from './FulfillmentsPage.jsx';
 import HamperDetailPage from './HamperDetailPage.jsx';
 import HampersPage from './HampersPage.jsx';
@@ -13,6 +15,8 @@ const routes = [
   { path: 'fulfillments', label: 'Fulfillments', element: <FulfillmentsPage /> },
   { path: 'households', label: 'Households', element: <HouseholdsPage /> },
   { path: 'households/:id', element: <HouseholdDetailPage /> },
+  { path: 'donations', label: 'Donations', element: <DonationsPage /> },
+  { path: 'donations/:id', element: <DonationDetailPage /> },
 ];
 
 export default routes;
