@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #8._
+_Last updated by #9._
 
 ### 2.1 Database
 
@@ -248,9 +248,13 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | POST | `/api/fulfillments/delivery` | staff | `{ hamperId, scheduledDate, departureTime, arrivalTime, driverStaffId, driverVolunteerId }` (`arrivalTime` optional; give one driver ID) → `CALL sp_create_delivery` → `201 { ok: true }`. SIGNAL messages → `400` |
 | PATCH | `/api/fulfillments/:id/pickup` | staff | `{ status }` → `CALL sp_record_pickup` → `200 { ok: true }`. SIGNAL messages → `400` |
 | PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
+| GET | `/api/inventory/lots` | staff | `Donation_ID`, `Lot_Line_No`, `Item_Name`, `Food_Category`, `Location_Name`, `Quantity_On_Hand`, `Expiry_Date`, `Lot_Status`, by `Expiry_Date` with undated lots last |
+| GET | `/api/inventory/expiring` | staff | the same columns for `Available` lots with stock whose `Expiry_Date` is from today through 7 days from today, soonest first |
+| GET | `/api/inventory/low-stock` | staff | the rows of `CALL sp_low_stock()` |
+| PATCH | `/api/inventory/lots/:donationId/:lotLineNo` | staff | `{ lotStatus }` → the Report 3 `UPDATE INVENTORY_LOT SET Lot_Status = ?` → `200 { ok: true }`, or `404 Lot not found` when no row matched; `chk_lot_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `inventory`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -269,6 +273,7 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/volunteer/deliveries` | volunteer | `pages/volunteer/DeliveriesPage.jsx`: the volunteer's deliveries with addresses, and Succeeded / Failed buttons with an arrival time on scheduled ones (nav label "My deliveries") |
 | `/staff/donations` | staff | `pages/staff/DonationsPage.jsx`: donations list, record-donation form (an amount field for Funds and Mixed, date defaults to today) and add-donor form that reloads the donor dropdown (nav label "Donations") |
 | `/staff/donations/:id` | staff | `pages/staff/DonationDetailPage.jsx`: the donation's inventory lots and an add-inventory-lot form |
+| `/staff/inventory` | staff | `pages/staff/InventoryPage.jsx`: low stock, lots expiring in the next 7 days, and all lots with a status dropdown that saves on change (nav label "Inventory") |
 | `/donor/donations` | donor | `pages/donor/DonationsPage.jsx`: the signed-in donor's donations, each row linking to its lots (nav label "My donations") |
 | `/donor/donations/:id` | donor | `pages/donor/DonationDetailPage.jsx`: the donation's inventory lots |
 | `/donor/contact` | donor | `pages/donor/ContactPage.jsx`: email and phone form prefilled from `/api/donors/me` (nav label "Contact info") |
@@ -280,7 +285,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `hampers` (#10), `fulfillments` (#11).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
