@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #11._
+_Last updated by #7._
 
 ### 2.1 Database
 
@@ -222,6 +222,14 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/lookups/volunteers` | staff | `Volunteer_ID`, `Volunteer_Name`, ordered by name |
 | GET | `/api/lookups/staff` | staff, volunteer | `Staff_ID`, `Staff_Name`, ordered by name (a volunteer building a hamper names the supervising staff member) |
 | GET | `/api/lookups/households` | staff, volunteer | `Household_ID`, `Contact_Name`, ordered by name (the household picker for building hampers) |
+| GET | `/api/households` | staff | `Household_ID`, `Contact_Name`, `Phone`, `Email`, `City`, `Household_Size`, `Registration_Date`, `Duplicate_Flag`, ordered by `Contact_Name` |
+| POST | `/api/households` | staff | `{ contactName, phone, email, street, city, postalCode, householdSize }` (`contactName` required) → Report 3 INSERT with `Registration_Date = CURDATE()` → `201 { householdId }`; `householdSize` 0 → `400` from `chk_household_size` |
+| GET | `/api/households/me` | household | session household's `Contact_Name`, `Phone`, `Email`, `Street`, `City`, `Postal_Code` |
+| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }` |
+| GET | `/api/households/:id` | staff | every `HOUSEHOLD` column, or `404 Household not found` |
+| GET | `/api/households/:id/needs` | staff | `Need_Name`, `Need_Type`, ordered by name |
+| POST | `/api/households/:id/needs` | staff | `{ needName }` → `201 { ok: true }`; unknown household or need → `400 Referenced record does not exist`; already assigned → `409 Already exists` |
+| DELETE | `/api/households/:id/needs/:needName` | staff | `204`, or `404 Dietary need not assigned` when the household does not have it |
 | POST | `/api/hampers` | staff, volunteer | `{ householdId, staffId }` → `CALL sp_build_hamper(householdId, <staff ID>)` → `201 { ok: true }` (staff uses session ID; volunteer requires `staffId`). SIGNAL messages → `400` |
 | GET | `/api/hampers` | staff, volunteer | `Hamper_ID`, `Build_Date`, `Household_ID`, `Contact_Name`, `Staff_Name`, `Item_Count` (sum of `Quantity_Taken`), newest first |
 | GET | `/api/hampers/mine` | household | session household's hampers (`Hamper_ID`, `Build_Date`, `Status`, `Scheduled_Date`, `Fulfillment_Type`, `Pickup_Time`, `Departure_Time`, `Arrival_Time`), one row per attempt (nulls when none), newest first |
@@ -234,7 +242,7 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -256,7 +264,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `hampers` (#10), `fulfillments` (#11).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `hampers` (#10), `fulfillments` (#11).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
