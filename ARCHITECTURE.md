@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #9._
+_Last updated by #12._
 
 ### 2.1 Database
 
@@ -242,6 +242,12 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/hampers` | staff, volunteer | `Hamper_ID`, `Build_Date`, `Household_ID`, `Contact_Name`, `Staff_Name`, `Item_Count` (sum of `Quantity_Taken`), newest first |
 | GET | `/api/hampers/mine` | household | session household's hampers (`Hamper_ID`, `Build_Date`, `Status`, `Scheduled_Date`, `Fulfillment_Type`, `Pickup_Time`, `Departure_Time`, `Arrival_Time`), one row per attempt (nulls when none), newest first |
 | GET | `/api/hampers/:id` | staff, volunteer | `{ hamper, items }` packing list (`hamper`: `Hamper_ID`, `Build_Date`, `Contact_Name`, `Staff_Name`; `items`: `Item_Name`, `Food_Category`, `Donation_ID`, `Lot_Line_No`, `Location_Name`, `Quantity_Taken`), or `404 Hamper not found` |
+| GET | `/api/volunteers` | staff | `Volunteer_ID`, `Volunteer_Name`, `Start_Date`, `Email`, `Phone`, `Skills` (comma-separated from VOLUNTEER_SKILL, `null` when none), ordered by name |
+| POST | `/api/volunteers` | staff | `{ volunteerName, startDate, email, phone }`, only `volunteerName` required (blank optional fields stored as NULL) → `201 { volunteerId }`. `400` `Missing field: volunteerName` |
+| POST | `/api/volunteers/:id/skills` | staff | `{ skill }`, trimmed → `201 { ok: true }`. `400` `Missing field: skill`, `Invalid skill` (not text), longer than 50 characters; `409` `Already exists`; `400` `Referenced record does not exist` for an unknown volunteer |
+| GET | `/api/shifts` | staff, volunteer | `Shift_ID`, `Shift_Date`, `Start_Time`, `End_Time`, `Duty`, `Staff_Name`, `Volunteer_Names` (comma-separated, `null` when none), `Is_Signed_Up` (1 when the session's volunteer has signed up; always 0 for staff), newest first |
+| POST | `/api/shifts` | staff | `{ shiftDate, startTime, endTime, duty }` with `Staff_ID` from the session → `201 { shiftId }`. `400` `Missing field: shiftDate` |
+| POST | `/api/shifts/:id/signup` | volunteer | `CALL sp_confirm_shift(<session ID>, id)` → `201 { ok: true }`. SIGNAL messages → `400` |
 | GET | `/api/fulfillments` | staff | every attempt, newest first (`Scheduled_Date`, then `Fulfillment_ID`): `Fulfillment_ID`, `Fulfillment_Type` (`Pickup` or `Delivery`), `Status`, `Scheduled_Date`, `Hamper_ID`, `Contact_Name`, `Pickup_Time`, `Collector_Type`, `Proxy_Name`, `Departure_Time`, `Arrival_Time`, `Driver_Name` (staff or volunteer name) |
 | GET | `/api/fulfillments/mine` | volunteer | Report 3 "View My Deliveries" for the session's volunteer: `Fulfillment_ID`, `Scheduled_Date`, `Status`, `Contact_Name`, `Street`, `City`, `Postal_Code`, `Departure_Time`, `Arrival_Time`, newest first |
 | POST | `/api/fulfillments/pickup` | staff | `{ hamperId, scheduledDate, pickupTime, collectorType, proxyName }` (all but `proxyName` required) → `CALL sp_create_pickup` → `201 { ok: true }`. Unknown hamper → `400 Referenced record does not exist`; `chk_proxy_name` → `400` |
@@ -254,7 +260,7 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | PATCH | `/api/inventory/lots/:donationId/:lotLineNo` | staff | `{ lotStatus }` → the Report 3 `UPDATE INVENTORY_LOT SET Lot_Status = ?` → `200 { ok: true }`, including when the status is unchanged, or `404 Lot not found` when the lot does not exist; `chk_lot_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `inventory`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `inventory`, `households`, `hampers` `fulfillments`, `shifts` and `volunteers` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -266,6 +272,9 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/staff/hampers`, `/volunteer/hampers` | staff, volunteer | `pages/staff/HampersPage.jsx`: build-hamper form (with supervising staff picker for volunteers) and hampers table with packing-list links (nav label "Hampers") |
 | `/staff/hampers/:id`, `/volunteer/hampers/:id` | staff, volunteer | `pages/staff/HamperDetailPage.jsx`: hamper summary and packing list |
 | `/household/hampers` | household | `pages/household/HampersPage.jsx`: signed-in household's hampers with pickup/delivery status (nav label "My hampers") |
+| `/staff/volunteers` | staff | `pages/staff/VolunteersPage.jsx`: register-volunteer form and volunteers table with an add-skill input per row (nav label "Volunteers") |
+| `/staff/shifts` | staff | `pages/staff/ShiftsPage.jsx`: create-shift form and shifts table with supervisor and signed-up volunteers (nav label "Shifts") |
+| `/volunteer/shifts` | volunteer | `pages/volunteer/ShiftsPage.jsx`: shifts table with a "Sign up" button, or "Signed up", per shift (nav label "Shifts") |
 | `/staff/households` | staff | `pages/staff/HouseholdsPage.jsx`: registry table with `Duplicate_Flag` shown as Yes/No and a register-household form (nav label "Households") |
 | `/staff/households/:id` | staff | `pages/staff/HouseholdDetailPage.jsx`: household details, assigned dietary needs with Remove buttons, and an add dropdown listing only needs not yet assigned |
 | `/household/contact` | household | `pages/household/ContactPage.jsx`: contact form prefilled from `/api/households/me` (nav label "Contact info") |
@@ -285,7 +294,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11). `volunteers` and `shifts` (#12).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.

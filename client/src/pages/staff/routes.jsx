@@ -3,6 +3,8 @@ import DonationsPage from './DonationsPage.jsx';
 import FulfillmentsPage from './FulfillmentsPage.jsx';
 import HamperDetailPage from './HamperDetailPage.jsx';
 import HampersPage from './HampersPage.jsx';
+import VolunteersPage from './VolunteersPage.jsx';
+import ShiftsPage from './ShiftsPage.jsx';
 import HouseholdDetailPage from './HouseholdDetailPage.jsx';
 import HouseholdsPage from './HouseholdsPage.jsx';
 import InventoryPage from './InventoryPage.jsx';
@@ -13,6 +15,8 @@ import InventoryPage from './InventoryPage.jsx';
 const routes = [
   { path: 'hampers', label: 'Hampers', element: <HampersPage /> },
   { path: 'hampers/:id', element: <HamperDetailPage /> },
+  { path: 'volunteers', label: 'Volunteers', element: <VolunteersPage /> },
+  { path: 'shifts', label: 'Shifts', element: <ShiftsPage /> },
   { path: 'fulfillments', label: 'Fulfillments', element: <FulfillmentsPage /> },
   { path: 'households', label: 'Households', element: <HouseholdsPage /> },
   { path: 'households/:id', element: <HouseholdDetailPage /> },
