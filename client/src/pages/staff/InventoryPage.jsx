@@ -4,6 +4,10 @@ import { useApi } from '../../api/useApi.js';
 
 const STATUSES = ['Available', 'Depleted', 'Expired'];
 
+function lotKey(lot) {
+  return `${lot.Donation_ID}-${lot.Lot_Line_No}`;
+}
+
 export default function InventoryPage() {
   const {
     data: lowStock,
@@ -28,7 +32,7 @@ export default function InventoryPage() {
   const [statusError, setStatusError] = useState(null);
 
   async function changeStatus(lot, lotStatus) {
-    const key = `${lot.Donation_ID}-${lot.Lot_Line_No}`;
+    const key = lotKey(lot);
     setStatusError(null);
     setSaving(key);
     try {
@@ -37,6 +41,7 @@ export default function InventoryPage() {
       setStatusError(err.message);
     } finally {
       setSaving(null);
+      // A status change can move a lot in or out of the other two lists.
       reloadLots();
       reloadExpiring();
       reloadLowStock();
@@ -92,7 +97,7 @@ export default function InventoryPage() {
           </thead>
           <tbody>
             {expiring.map((lot) => (
-              <tr key={`${lot.Donation_ID}-${lot.Lot_Line_No}`}>
+              <tr key={lotKey(lot)}>
                 <td>
                   {lot.Donation_ID}-{lot.Lot_Line_No}
                 </td>
@@ -127,7 +132,7 @@ export default function InventoryPage() {
           </thead>
           <tbody>
             {lots.map((lot) => {
-              const key = `${lot.Donation_ID}-${lot.Lot_Line_No}`;
+              const key = lotKey(lot);
               return (
                 <tr key={key}>
                   <td>

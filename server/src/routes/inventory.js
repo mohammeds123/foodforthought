@@ -7,20 +7,25 @@ import { parseId, requireFields } from '../validate.js';
 
 const router = Router();
 
+// Both lot lists return the same row shape.
+const LOT_COLUMNS = `
+  il.Donation_ID,
+  il.Lot_Line_No,
+  fi.Item_Name,
+  fi.Food_Category,
+  sl.Location_Name,
+  il.Quantity_On_Hand,
+  il.Expiry_Date,
+  il.Lot_Status`;
+const LOT_TABLES = `
+  FROM INVENTORY_LOT AS il
+  JOIN FOOD_ITEM AS fi ON fi.Item_ID = il.Item_ID
+  JOIN STORAGE_LOCATION AS sl ON sl.Location_ID = il.Location_ID`;
+
 router.get('/lots', requireRole('staff'), async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT
-       il.Donation_ID,
-       il.Lot_Line_No,
-       fi.Item_Name,
-       fi.Food_Category,
-       sl.Location_Name,
-       il.Quantity_On_Hand,
-       il.Expiry_Date,
-       il.Lot_Status
-     FROM INVENTORY_LOT AS il
-     JOIN FOOD_ITEM AS fi ON fi.Item_ID = il.Item_ID
-     JOIN STORAGE_LOCATION AS sl ON sl.Location_ID = il.Location_ID
+    `SELECT ${LOT_COLUMNS}
+     ${LOT_TABLES}
      ORDER BY il.Expiry_Date IS NULL, il.Expiry_Date, il.Donation_ID, il.Lot_Line_No`,
   );
   res.json(rows);
@@ -29,18 +34,8 @@ router.get('/lots', requireRole('staff'), async (req, res) => {
 // Report 3 "View Expiring Soon": available lots with stock that expire in the next seven days.
 router.get('/expiring', requireRole('staff'), async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT
-       il.Donation_ID,
-       il.Lot_Line_No,
-       fi.Item_Name,
-       fi.Food_Category,
-       sl.Location_Name,
-       il.Quantity_On_Hand,
-       il.Expiry_Date,
-       il.Lot_Status
-     FROM INVENTORY_LOT AS il
-     JOIN FOOD_ITEM AS fi ON fi.Item_ID = il.Item_ID
-     JOIN STORAGE_LOCATION AS sl ON sl.Location_ID = il.Location_ID
+    `SELECT ${LOT_COLUMNS}
+     ${LOT_TABLES}
      WHERE il.Lot_Status = 'Available'
        AND il.Quantity_On_Hand > 0
        AND il.Expiry_Date BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY

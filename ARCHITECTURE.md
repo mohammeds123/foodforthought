@@ -250,8 +250,8 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
 | GET | `/api/inventory/lots` | staff | `Donation_ID`, `Lot_Line_No`, `Item_Name`, `Food_Category`, `Location_Name`, `Quantity_On_Hand`, `Expiry_Date`, `Lot_Status`, by `Expiry_Date` with undated lots last |
 | GET | `/api/inventory/expiring` | staff | the same columns for `Available` lots with stock whose `Expiry_Date` is from today through 7 days from today, soonest first |
-| GET | `/api/inventory/low-stock` | staff | the rows of `CALL sp_low_stock()` |
-| PATCH | `/api/inventory/lots/:donationId/:lotLineNo` | staff | `{ lotStatus }` → the Report 3 `UPDATE INVENTORY_LOT SET Lot_Status = ?` → `200 { ok: true }`, or `404 Lot not found` when no row matched; `chk_lot_status` → `400` |
+| GET | `/api/inventory/low-stock` | staff | the rows of `CALL sp_low_stock()`; `Quantity_On_Hand` arrives as a DECIMAL string (3.3) |
+| PATCH | `/api/inventory/lots/:donationId/:lotLineNo` | staff | `{ lotStatus }` → the Report 3 `UPDATE INVENTORY_LOT SET Lot_Status = ?` → `200 { ok: true }`, including when the status is unchanged, or `404 Lot not found` when the lot does not exist; `chk_lot_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
 All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `inventory`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
