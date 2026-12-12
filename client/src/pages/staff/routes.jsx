@@ -1,3 +1,4 @@
+import FulfillmentsPage from './FulfillmentsPage.jsx';
 import HamperDetailPage from './HamperDetailPage.jsx';
 import HampersPage from './HampersPage.jsx';
 import VolunteersPage from './VolunteersPage.jsx';
@@ -11,6 +12,7 @@ const routes = [
   { path: 'hampers/:id', element: <HamperDetailPage /> },
   { path: 'volunteers', label: 'Volunteers', element: <VolunteersPage /> },
   { path: 'shifts', label: 'Shifts', element: <ShiftsPage /> },
+  { path: 'fulfillments', label: 'Fulfillments', element: <FulfillmentsPage /> },
 ];
 
 export default routes;
