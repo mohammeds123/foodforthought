@@ -254,6 +254,9 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/staff/hampers`, `/volunteer/hampers` | staff, volunteer | `pages/staff/HampersPage.jsx`: build-hamper form (with supervising staff picker for volunteers) and hampers table with packing-list links (nav label "Hampers") |
 | `/staff/hampers/:id`, `/volunteer/hampers/:id` | staff, volunteer | `pages/staff/HamperDetailPage.jsx`: hamper summary and packing list |
 | `/household/hampers` | household | `pages/household/HampersPage.jsx`: signed-in household's hampers with pickup/delivery status (nav label "My hampers") |
+| `/staff/households` | staff | `pages/staff/HouseholdsPage.jsx`: registry table with `Duplicate_Flag` shown as Yes/No and a register-household form (nav label "Households") |
+| `/staff/households/:id` | staff | `pages/staff/HouseholdDetailPage.jsx`: household details, assigned dietary needs with Remove buttons, and an add dropdown listing only needs not yet assigned |
+| `/household/contact` | household | `pages/household/ContactPage.jsx`: contact form prefilled from `/api/households/me` (nav label "Contact info") |
 | `/staff/fulfillments` | staff | `pages/staff/FulfillmentsPage.jsx`: "Schedule pickup" form (proxy name shown only for Proxy), "Schedule delivery" form (one driver dropdown of staff and volunteers), and the attempts table with Succeeded / Failed buttons (plus an arrival time for deliveries) on scheduled attempts (nav label "Fulfillments") |
 | `/volunteer/deliveries` | volunteer | `pages/volunteer/DeliveriesPage.jsx`: the volunteer's deliveries with addresses, and Succeeded / Failed buttons with an arrival time on scheduled ones (nav label "My deliveries") |
 | any other path | public | `NotFoundPage` |

@@ -1,6 +1,8 @@
 import FulfillmentsPage from './FulfillmentsPage.jsx';
 import HamperDetailPage from './HamperDetailPage.jsx';
 import HampersPage from './HampersPage.jsx';
+import HouseholdDetailPage from './HouseholdDetailPage.jsx';
+import HouseholdsPage from './HouseholdsPage.jsx';
 
 // Staff portal pages, shown under /staff.
 // Each entry is { path, label, element }. Entries with a label appear in the navigation bar
@@ -9,6 +11,8 @@ const routes = [
   { path: 'hampers', label: 'Hampers', element: <HampersPage /> },
   { path: 'hampers/:id', element: <HamperDetailPage /> },
   { path: 'fulfillments', label: 'Fulfillments', element: <FulfillmentsPage /> },
+  { path: 'households', label: 'Households', element: <HouseholdsPage /> },
+  { path: 'households/:id', element: <HouseholdDetailPage /> },
 ];
 
 export default routes;
