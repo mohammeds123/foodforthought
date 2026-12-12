@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #7._
+_Last updated by #8._
 
 ### 2.1 Database
 
@@ -222,6 +222,14 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/lookups/volunteers` | staff | `Volunteer_ID`, `Volunteer_Name`, ordered by name |
 | GET | `/api/lookups/staff` | staff, volunteer | `Staff_ID`, `Staff_Name`, ordered by name (a volunteer building a hamper names the supervising staff member) |
 | GET | `/api/lookups/households` | staff, volunteer | `Household_ID`, `Contact_Name`, ordered by name (the household picker for building hampers) |
+| POST | `/api/donors` | staff | `{ donorName, donorType, email, phone }` (`donorName` required) → `201 { donorId }` |
+| GET | `/api/donors/me` | donor | session donor's `Donor_Name`, `Donor_Type`, `Email`, `Phone` |
+| PATCH | `/api/donors/me` | donor | any of `{ email, phone }`; other keys are ignored (so `Donor_Name` cannot change) → `200 { ok: true }` |
+| POST | `/api/donations` | staff | `{ donorId, donationType, fundAmount, dateReceived }` (`fundAmount` and `dateReceived` optional; `Date_Received = COALESCE(?, CURDATE())`; `Staff_ID` comes from the session) → `201 { donationId }`; `chk_donation_type` and `chk_fund_amount` → `400` |
+| GET | `/api/donations` | staff | `Donation_ID`, `Date_Received`, `Donation_Type`, `Fund_Amount`, `Donor_Name`, `Staff_Name`, `Lot_Count`, newest first |
+| GET | `/api/donations/mine` | donor | the Report 3 "View My Donations" query: `Donation_ID`, `Date_Received`, `Donation_Type`, `Fund_Amount`, ordered by `Date_Received` descending |
+| GET | `/api/donations/:id/lots` | staff, donor | `Lot_Line_No`, `Item_Name`, `Food_Category`, `Location_Name`, `Quantity_On_Hand`, `Expiry_Date`, `Lot_Status`, by `Lot_Line_No`; `404 Donation not found` for an unknown ID or another donor's donation |
+| POST | `/api/donations/:id/lots` | staff | `{ itemId, locationId, quantity, expiryDate }` → one `INSERT … SELECT` numbering the new lot one past the donation's highest `Lot_Line_No`, status `Available` → `201 { ok: true }`; unknown donation, item or location → `400 Referenced record does not exist`; CHECK failures → `400` |
 | GET | `/api/households` | staff | `Household_ID`, `Contact_Name`, `Phone`, `Email`, `City`, `Household_Size`, `Registration_Date`, `Duplicate_Flag`, ordered by `Contact_Name` |
 | POST | `/api/households` | staff | `{ contactName, phone, email, street, city, postalCode, householdSize }` (`contactName` required) → Report 3 INSERT with `Registration_Date = CURDATE()` → `201 { householdId }`; `householdSize` 0 → `400` from `chk_household_size` |
 | GET | `/api/households/me` | household | session household's `Contact_Name`, `Phone`, `Email`, `Street`, `City`, `Postal_Code` |
@@ -242,7 +250,7 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `households`, `hampers` and `fulfillments` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -267,7 +275,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `hampers` (#10), `fulfillments` (#11).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `hampers` (#10), `fulfillments` (#11).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
