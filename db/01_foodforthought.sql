@@ -804,6 +804,3 @@ WHERE Fulfillment_ID = 1;
 -- Remove a volunteer from one shift; the other SIGN_UP rows stay.
 DELETE FROM SIGN_UP
 WHERE Volunteer_ID = 2 AND Shift_ID = 2;
-
--- This should fail if uncommented: Staff 1 still recorded donations (ON DELETE RESTRICT).
--- DELETE FROM STAFF WHERE Staff_ID = 1;
