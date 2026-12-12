@@ -106,7 +106,7 @@ foodforthought/
         ├── App.jsx              the router: every page renders inside Layout
         ├── index.css            base styles (3.5)
         ├── api/                 client.js (the only code that calls fetch) and useApi.js
-        ├── components/          shared UI components (Layout.jsx, RequireRole.jsx)
+        ├── components/          shared UI components (Layout.jsx, RequireRole.jsx, ContactForm.jsx, InventoryLotTable.jsx)
         ├── context/             AuthContext.jsx (AuthProvider) and useAuth.js
         └── pages/               HomePage, LoginPage, NotFoundPage and portalRoutes.js
             └── {staff,volunteer,household,donor}/   one folder per role, each with routes.jsx
@@ -222,10 +222,18 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/lookups/volunteers` | staff | `Volunteer_ID`, `Volunteer_Name`, ordered by name |
 | GET | `/api/lookups/staff` | staff, volunteer | `Staff_ID`, `Staff_Name`, ordered by name (a volunteer building a hamper names the supervising staff member) |
 | GET | `/api/lookups/households` | staff, volunteer | `Household_ID`, `Contact_Name`, ordered by name (the household picker for building hampers) |
+| POST | `/api/donors` | staff | `{ donorName, donorType, email, phone }` (`donorName` required) → `201 { donorId }` |
+| GET | `/api/donors/me` | donor | session donor's `Donor_Name`, `Donor_Type`, `Email`, `Phone`, or `404 Donor not found` |
+| PATCH | `/api/donors/me` | donor | any of `{ email, phone }`; other keys are ignored (so `Donor_Name` cannot change) → `200 { ok: true }`, or `404 Donor not found` when the row no longer exists |
+| POST | `/api/donations` | staff | `{ donorId, donationType, fundAmount, dateReceived }` (`fundAmount` and `dateReceived` optional; `Date_Received = COALESCE(?, CURDATE())`; `Staff_ID` comes from the session) → `201 { donationId }`; `chk_donation_type` and `chk_fund_amount` → `400` |
+| GET | `/api/donations` | staff | `Donation_ID`, `Date_Received`, `Donation_Type`, `Fund_Amount`, `Donor_Name`, `Staff_Name`, `Lot_Count`, newest first |
+| GET | `/api/donations/mine` | donor | the Report 3 "View My Donations" query: `Donation_ID`, `Date_Received`, `Donation_Type`, `Fund_Amount`, ordered by `Date_Received` descending |
+| GET | `/api/donations/:id/lots` | staff, donor | `Lot_Line_No`, `Item_Name`, `Food_Category`, `Location_Name`, `Quantity_On_Hand`, `Expiry_Date`, `Lot_Status`, by `Lot_Line_No`; `404 Donation not found` for an unknown ID or another donor's donation |
+| POST | `/api/donations/:id/lots` | staff | `{ itemId, locationId, quantity, expiryDate }` → one `INSERT … SELECT` numbering the new lot one past the donation's highest `Lot_Line_No`, status `Available` → `201 { ok: true }`; unknown donation, item or location → `400 Referenced record does not exist`; CHECK failures → `400` |
 | GET | `/api/households` | staff | `Household_ID`, `Contact_Name`, `Phone`, `Email`, `City`, `Household_Size`, `Registration_Date`, `Duplicate_Flag`, ordered by `Contact_Name` |
 | POST | `/api/households` | staff | `{ contactName, phone, email, street, city, postalCode, householdSize }` (`contactName` required) → Report 3 INSERT with `Registration_Date = CURDATE()` → `201 { householdId }`; `householdSize` 0 → `400` from `chk_household_size` |
 | GET | `/api/households/me` | household | session household's `Contact_Name`, `Phone`, `Email`, `Street`, `City`, `Postal_Code` |
-| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }` |
+| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }`, or `404 Household not found` when the row no longer exists |
 | GET | `/api/households/:id` | staff | every `HOUSEHOLD` column, or `404 Household not found` |
 | GET | `/api/households/:id/needs` | staff | `Need_Name`, `Need_Type`, ordered by name |
 | POST | `/api/households/:id/needs` | staff | `{ needName }` → `201 { ok: true }`; unknown household or need → `400 Referenced record does not exist`; already assigned → `409 Already exists` |
@@ -248,7 +256,7 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
 | any | any other `/api/*` path | public | `404 {"error":"Not found"}` |
 
-All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `households`, `hampers`, `fulfillments`, `shifts` and `volunteers` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
+All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `auth`, `lookups`, `donors`, `donations`, `households`, `hampers`, `fulfillments`, `shifts` and `volunteers` have handlers so far, and each feature issue fills its own (3.3). Every error goes through `errorHandler` (3.3). `middleware/auth.js` provides `requireLogin` and `requireRole` (3.4).
 
 ### 2.3 UI routes
 
@@ -268,15 +276,20 @@ All eleven routers in `server/src/routes/` are mounted at `/api/<resource>`; `au
 | `/household/contact` | household | `pages/household/ContactPage.jsx`: contact form prefilled from `/api/households/me` (nav label "Contact info") |
 | `/staff/fulfillments` | staff | `pages/staff/FulfillmentsPage.jsx`: "Schedule pickup" form (proxy name shown only for Proxy), "Schedule delivery" form (one driver dropdown of staff and volunteers), and the attempts table with Succeeded / Failed buttons (plus an arrival time for deliveries) on scheduled attempts (nav label "Fulfillments") |
 | `/volunteer/deliveries` | volunteer | `pages/volunteer/DeliveriesPage.jsx`: the volunteer's deliveries with addresses, and Succeeded / Failed buttons with an arrival time on scheduled ones (nav label "My deliveries") |
+| `/staff/donations` | staff | `pages/staff/DonationsPage.jsx`: donations list, record-donation form (an amount field for Funds and Mixed, date defaults to today) and add-donor form that reloads the donor dropdown (nav label "Donations") |
+| `/staff/donations/:id` | staff | `pages/staff/DonationDetailPage.jsx`: the donation's inventory lots and an add-inventory-lot form |
+| `/donor/donations` | donor | `pages/donor/DonationsPage.jsx`: the signed-in donor's donations, each row linking to its lots (nav label "My donations") |
+| `/donor/donations/:id` | donor | `pages/donor/DonationDetailPage.jsx`: the donation's inventory lots |
+| `/donor/contact` | donor | `pages/donor/ContactPage.jsx`: email and phone form prefilled from `/api/donors/me` (nav label "Contact info") |
 | any other path | public | `NotFoundPage` |
 
-Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`). `donor/routes.jsx` is still empty.
+Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with the app name, which links to `/`. When someone is signed in, the header also shows their role's pages that have a `label` and a Sign out button. A role's URLs redirect to `/login` when signed out and to the user's own home page when signed in as another role (`RequireRole`).
 
 ### 2.4 Tooling & CI
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `hampers` (#10), `fulfillments` (#11), `volunteers` and `shifts` (#12).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `hampers` (#10), `fulfillments` (#11), `volunteers` and `shifts` (#12).
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
@@ -402,6 +415,7 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 | `src/server.js` | starts `app` on `PORT` | #3 |
 | `src/errors.js` | `HttpError`, `errorHandler`, `notFound` | #3 |
 | `src/validate.js` | `parseId(value, label)` returns a positive integer from a string such as `'7'` or a number, or throws `HttpError(400, 'Invalid <label>')`; `requireFields(body, names)` throws `HttpError(400, 'Missing field: <name>')` for the first field that is absent, `null` or blank | #3 |
+| `src/update.js` | `updateColumns(table, idColumn, id, columns, body, notFoundMessage)` updates only the allowed columns present in `body` and throws `HttpError(404, notFoundMessage)` when no row matches | #8 |
 | `src/middleware/auth.js` | `requireLogin`, `requireRole(...roles)` | #5 |
 | `scripts/db-reset.js` | `npm run db:reset`: pipes `db/01_foodforthought.sql` through the `mysql` CLI as `DB_ADMIN_USER` (password in `MYSQL_PWD`); exits 1 on any error | #3 |
 | `test/helpers.js` | `startServer()` returns `{ baseUrl, close }`: `baseUrl` ends in `/api`, and `close()` stops the server and ends the MySQL pool. `resetDb()` runs `scripts/db-reset.js` (#3). `login(role, email)` signs in through the API and returns the `Cookie` header to send, e.g. `'connect.sid=s%3A...'` (#5) | #3, #5 |
