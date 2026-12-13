@@ -162,7 +162,3 @@ After editing `server/.env`, stop the server with Ctrl+C and run `npm run dev` a
 ## Browsing the database in VS Code (optional)
 
 Install the **SQLTools** and **SQLTools MySQL/MariaDB/TiDB** extensions. The connections are already set up in `.vscode/settings.json`: open the SQLTools sidebar and connect to **FoodForThought** (root on `127.0.0.1:33060`). It uses MySQL's X Protocol on port 33060 because SQLTools' default driver cannot sign in to MySQL 26 on port 3306. If your root account has a password, enter it in the connection settings.
-
-## For contributors
-
-Read [ARCHITECTURE.md](ARCHITECTURE.md) before starting an issue. It covers the project's conventions, what is built so far and how pull requests are reviewed.
