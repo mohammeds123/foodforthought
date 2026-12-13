@@ -302,7 +302,7 @@ describe('donor views', () => {
       ['2% Milk 2L', 'Brown Rice 1kg', 'Canned Beans'],
     );
     assert.equal(lots[0].Location_Name, 'Cooler A');
-    assert.equal(lots[0].Quantity_On_Hand, 23);
+    assert.equal(lots[0].Quantity_On_Hand, 24);
   });
 
   test("donor 1 gets 404 for another donor's donation", async () => {

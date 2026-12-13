@@ -11,7 +11,11 @@ export async function updateColumns(table, idColumn, id, columns, body, notFound
       params.push(body[field]);
     }
   }
-  if (assignments.length === 0) return;
+  if (assignments.length === 0) {
+    const [rows] = await pool.query(`SELECT 1 FROM ${table} WHERE ${idColumn} = ? LIMIT 1`, [id]);
+    if (rows.length === 0) throw new HttpError(404, notFoundMessage);
+    return;
+  }
 
   params.push(id);
   const [result] = await pool.query(

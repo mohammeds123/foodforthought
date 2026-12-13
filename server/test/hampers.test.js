@@ -33,6 +33,22 @@ function request(method, path, { cookie, body } = {}) {
 }
 
 describe('POST /api/hampers & GET /api/hampers', () => {
+  test('seeded hampers contain only lots that satisfy their household needs', async () => {
+    const first = await request('GET', '/1', { cookie: staff });
+    assert.equal(first.status, 200);
+    assert.deepEqual(
+      (await first.json()).items.map((item) => item.Item_Name),
+      ['Brown Rice 1kg'],
+    );
+
+    const second = await request('GET', '/2', { cookie: staff });
+    assert.equal(second.status, 200);
+    assert.deepEqual(
+      (await second.json()).items.map((item) => item.Item_Name),
+      ['Apple Juice 1L'],
+    );
+  });
+
   test('staff builds a hamper for household 1 (ignoring staffId in body)', async () => {
     const res = await request('POST', '/', {
       cookie: staff,
@@ -63,9 +79,7 @@ describe('POST /api/hampers & GET /api/hampers', () => {
     assert.equal(data.hamper.Contact_Name, 'Taylor Nguyen');
     assert.equal(data.hamper.Staff_Name, 'Jordan Lee');
     assert.ok(
-      data.items.some(
-        (item) => item.Item_Name === 'Brown Rice 1kg' && item.Quantity_Taken === 1,
-      ),
+      data.items.some((item) => item.Item_Name === 'Brown Rice 1kg' && item.Quantity_Taken === 1),
     );
   });
 

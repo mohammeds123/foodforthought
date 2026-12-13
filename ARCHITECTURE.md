@@ -66,7 +66,7 @@ Versions are the ones resolved in the committed lockfiles. Do not upgrade anythi
 | UI | React, React DOM | 19.3.1 |
 | Client routing | react-router-dom | 7.18.5 |
 | Build / dev server | Vite, @vitejs/plugin-react | 8.3.5, 6.1.2 |
-| Lint | ESLint (flat config) | 10.14.0, client only |
+| Lint | ESLint (flat config) | 10.16.0, client only |
 | Server tests | `node:test`, `node:assert/strict` | built into Node |
 | CI | GitHub Actions (`actions/checkout`, `actions/setup-node`) | v7 |
 
@@ -146,7 +146,7 @@ Day to day:
 
 > Living log. Every PR updates this section (rule 4.6). Add rows at the end of the relevant table. If two PRs collide here during a rebase, keep both rows.
 
-_Last updated by #13._
+_Last updated by #13; pre-submission fixes._
 
 ### 2.1 Database
 
@@ -183,8 +183,8 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | `sp_build_hamper(p_household_id, p_staff_id)` | Creates a HAMPER and packs 1 unit from every lot that is Available, in stock, not past its expiry date, and whose item is tagged with **all** of the household's needs. Decrements stock and marks emptied lots Depleted. Rolls back if nothing is eligible, so a hamper never exists without a lot. | `household does not exist`, `staff does not exist`, `No eligible inventory available` |
 | `sp_create_pickup(p_hamper_id, p_scheduled_date, p_pickup_time, p_collector_type, p_proxy_name)` | FULFILLMENT (`Scheduled`) + PICKUP in one transaction. | none; an unknown hamper fails its foreign key (errno 1452) |
 | `sp_create_delivery(p_hamper_id, p_scheduled_date, p_departure_time, p_arrival_time, p_driver_staff_id, p_driver_volunteer_id)` | FULFILLMENT (`Scheduled`) + DELIVERY in one transaction. | `exactly one driver must be provided`, `hamper does not exist` |
-| `sp_record_pickup(p_fulfillment_id, p_status)` | Sets a pickup to `Succeeded` or `Failed`; at most one successful attempt per hamper. | `Invalid pickup status`, `Pickup fulfillment does not exist`, `Hamper already fulfilled successfully` |
-| `sp_record_delivery(p_fulfillment_id, p_status, p_arrival_time)` | Sets a delivery's status and arrival time; at most one successful attempt per hamper. Does not check the status value itself; `chk_fulfillment_status` rejects an invalid one and the procedure rolls back. | `Fulfillment ID does not exist`, `Hamper already fulfilled successfully` |
+| `sp_record_pickup(p_fulfillment_id, p_status)` | Sets a pickup to `Succeeded` or `Failed`; at most one successful attempt per hamper. A pickup that is already `Succeeded` cannot be changed to another status. | `Invalid pickup status`, `Pickup fulfillment does not exist`, `Hamper already fulfilled successfully`, `Succeeded pickup cannot be changed` |
+| `sp_record_delivery(p_fulfillment_id, p_status, p_arrival_time)` | Sets a delivery to `Succeeded` or `Failed` and updates its arrival time; at most one successful attempt per hamper. A delivery that is already `Succeeded` cannot be changed to another status. | `Invalid delivery status`, `Fulfillment ID does not exist`, `Hamper already fulfilled successfully`, `Succeeded delivery cannot be changed` |
 | `sp_confirm_shift(p_volunteer_id, p_shift_id)` | Adds a SIGN_UP row. | `Volunteer does not exist`, `Shift does not exist`, `Volunteer already assigned to this shift` |
 | `sp_low_stock()` | Returns `Item_ID`, `Item_Name`, `Food_Category`, `Low_Stock_Threshold`, `Quantity_On_Hand` for items whose stock, excluding lots marked Expired, is below the threshold. | none |
 
@@ -198,11 +198,11 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | STAFF | 1 Jordan Lee (Coordinator, jordan@fft.local); 2 Sam Patel (Warehouse, sam@fft.local) |
 | VOLUNTEER | 1 Riley Chen (riley@example.com; skills: Driving, Sorting); 2 Morgan Diaz (morgan@example.com; Customer service) |
 | HOUSEHOLD | 1 Taylor Nguyen (taylor@example.com; needs: Halal, Gluten-free); 2 Chris Walsh (chris@example.com; needs: Dairy-free) |
-| FOOD_ITEM | 1 2% Milk 2L (Dairy); 2 Brown Rice 1kg (Grain; tagged Halal, Gluten-free); 3 Canned Beans (Protein; tagged Halal) |
+| FOOD_ITEM | 1 2% Milk 2L (Dairy); 2 Brown Rice 1kg (Grain; tagged Halal, Gluten-free); 3 Canned Beans (Protein; tagged Halal); 4 Apple Juice 1L (Beverage; tagged Dairy-free) |
 | STORAGE_LOCATION | 1 Cooler A; 2 Dry Shelf 1 |
 | DIETARY_NEED | Halal, Gluten-free, Dairy-free |
-| DONATION | 1 Food from donor 1; 2 Funds $250.00 from donor 2; both recorded by staff 1 |
-| INVENTORY_LOT | (1,1) milk ×23, expires 2026-12-01; (1,2) rice ×40, expires 2027-06-01; (1,3) beans ×30, expires 2027-01-15; all Available |
+| DONATION | 1 Food from donor 1; 2 Funds $250.00 from donor 2; both recorded by staff 1; 3 Food from donor 1, recorded by staff 1 |
+| INVENTORY_LOT | (1,1) milk ×24, expires 2026-12-01; (1,2) rice ×40, expires 2027-06-01; (1,3) beans ×30, expires 2027-01-15; all Available. (3,1) apple juice ×0, no expiry, Depleted (last unit packed for hamper 2) |
 | HAMPER | 1 for household 1; 2 for household 2 |
 | FULFILLMENT | 1 pickup for hamper 1, Succeeded; 2 delivery for hamper 2, Scheduled, driven by volunteer 1 |
 | SHIFT / SIGN_UP | shift 1 (2026-11-14, Warehouse sort): volunteers 1 and 2; shift 2 (2026-11-15, Hamper pack): no volunteers yet (an open shift) |
@@ -232,8 +232,8 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | POST | `/api/donations/:id/lots` | staff | `{ itemId, locationId, quantity, expiryDate }` → one `INSERT … SELECT` numbering the new lot one past the donation's highest `Lot_Line_No`, status `Available` → `201 { ok: true }`; unknown donation, item or location → `400 Referenced record does not exist`; CHECK failures → `400` |
 | GET | `/api/households` | staff | `Household_ID`, `Contact_Name`, `Phone`, `Email`, `City`, `Household_Size`, `Registration_Date`, `Duplicate_Flag`, ordered by `Contact_Name` |
 | POST | `/api/households` | staff | `{ contactName, phone, email, street, city, postalCode, householdSize }` (`contactName` required) → Report 3 INSERT with `Registration_Date = CURDATE()` → `201 { householdId }`; `householdSize` 0 → `400` from `chk_household_size` |
-| GET | `/api/households/me` | household | session household's `Contact_Name`, `Phone`, `Email`, `Street`, `City`, `Postal_Code` |
-| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }`, or `404 Household not found` when the row no longer exists |
+| GET | `/api/households/me` | household | session household's `Contact_Name`, `Phone`, `Email`, `Street`, `City`, `Postal_Code`, or `404 Household not found` |
+| PATCH | `/api/households/me` | household | any of `{ phone, email, street, city, postalCode }`; other keys are ignored (so `Contact_Name` cannot change) → `200 { ok: true }`, or `404 Household not found` when the row no longer exists (including an empty body) |
 | GET | `/api/households/:id` | staff | every `HOUSEHOLD` column, or `404 Household not found` |
 | GET | `/api/households/:id/needs` | staff | `Need_Name`, `Need_Type`, ordered by name |
 | POST | `/api/households/:id/needs` | staff | `{ needName }` → `201 { ok: true }`; unknown household or need → `400 Referenced record does not exist`; already assigned → `409 Already exists` |
@@ -252,8 +252,8 @@ All of it lives in `db/01_foodforthought.sql`, in four sections: tables, stored 
 | GET | `/api/fulfillments/mine` | volunteer | Report 3 "View My Deliveries" for the session's volunteer: `Fulfillment_ID`, `Scheduled_Date`, `Status`, `Contact_Name`, `Street`, `City`, `Postal_Code`, `Departure_Time`, `Arrival_Time`, newest first |
 | POST | `/api/fulfillments/pickup` | staff | `{ hamperId, scheduledDate, pickupTime, collectorType, proxyName }` (all but `proxyName` required) → `CALL sp_create_pickup` → `201 { ok: true }`. Unknown hamper → `400 Referenced record does not exist`; `chk_proxy_name` → `400` |
 | POST | `/api/fulfillments/delivery` | staff | `{ hamperId, scheduledDate, departureTime, arrivalTime, driverStaffId, driverVolunteerId }` (`arrivalTime` optional; give one driver ID) → `CALL sp_create_delivery` → `201 { ok: true }`. SIGNAL messages → `400` |
-| PATCH | `/api/fulfillments/:id/pickup` | staff | `{ status }` → `CALL sp_record_pickup` → `200 { ok: true }`. SIGNAL messages → `400` |
-| PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages and `chk_fulfillment_status` → `400` |
+| PATCH | `/api/fulfillments/:id/pickup` | staff | `{ status }` → `CALL sp_record_pickup` → `200 { ok: true }`; a `Succeeded` pickup cannot be changed. SIGNAL messages → `400` |
+| PATCH | `/api/fulfillments/:id/delivery` | staff, volunteer | `{ status, arrivalTime }` (`arrivalTime` optional) → `CALL sp_record_delivery` → `200 { ok: true }`; a `Succeeded` delivery cannot be changed. A volunteer may record only a delivery they drive, otherwise `404 Delivery not found`. SIGNAL messages → `400` |
 | GET | `/api/inventory/lots` | staff | `Donation_ID`, `Lot_Line_No`, `Item_Name`, `Food_Category`, `Location_Name`, `Quantity_On_Hand`, `Expiry_Date`, `Lot_Status`, by `Expiry_Date` with undated lots last |
 | GET | `/api/inventory/expiring` | staff | the same columns for `Available` lots with stock whose `Expiry_Date` is from today through 7 days from today, soonest first |
 | GET | `/api/inventory/low-stock` | staff | the rows of `CALL sp_low_stock()`; `Quantity_On_Hand` arrives as a DECIMAL string (3.3) |
@@ -297,7 +297,7 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 - Client: `npm run lint` and `npm run build` pass on `main`.
 - The Vite starter content is gone, and `main.jsx`, `vite.config.js` and `eslint.config.js` follow `.prettierrc.json` (#4).
-- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11), `volunteers` and `shifts` (#12), `reports` (#13).
+- Server: `npm test` runs `test/*.test.js` with `node:test`, one file at a time: `health`, `errors` and `validate` (#3), `auth` (#5), `lookups` (#6), `households` (#7), `donations` (#8), `inventory` (#9), `hampers` (#10), `fulfillments` (#11), `volunteers` and `shifts` (#12), `reports` (#13). A passing run then rebuilds the seed database.
 - `npm run db:reset` rebuilds the local database through the `mysql` command-line client (#3).
 - CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main` (#3):
   - `server` job: a `mysql:26.10` service container, `db/00_create_database.sql`, a CI-only `fft_app@'%'` user (connections through the service's port mapping come from the Docker bridge address, which the `localhost` and `127.0.0.1` accounts do not match), then `npm ci` and `npm test`.
@@ -307,12 +307,11 @@ Every page renders inside `Layout` (`src/components/Layout.jsx`): a header with 
 
 ### 2.5 Known gaps
 
-Verified against MySQL 26.10 on 2026-12-04. Each row names the issue that resolves it; that issue's PR deletes the row.
+Verified against MySQL 26.10 on 2026-12-12. Each row names the issue that resolves it, or is marked informational.
 
 | Gap | Resolved by |
 |---|---|
 | Seed lot (1,1) passed its expiry date on 2026-12-01 but stays `Available` until the nightly event runs; `sp_build_hamper` already skips it by date | informational |
-| `sp_record_delivery` accepts `Scheduled` as a status, so `PATCH /api/fulfillments/:id/delivery` with `{ "status": "Scheduled" }` sets a recorded delivery back to Scheduled and clears its arrival time (`sp_record_pickup` rejects the same value with `Invalid pickup status`). Verified 2026-12-12 | needs an issue (procedure change) |
 
 ---
 
@@ -332,7 +331,7 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
 ### 3.2 Database conventions
 
 - **Names.** Tables are `UPPER_SNAKE` and singular. Columns are `Pascal_Snake` (`Contact_Name`). Surrogate keys are `<Entity>_ID INT AUTO_INCREMENT`. A foreign key keeps the name of the key it references; the only exception is `DELIVERY.Driver_Staff_ID` / `Driver_Volunteer_ID`.
-- **Constraints.** `pk_<table>`, `fk_<child>_<parent>`, `chk_<rule>`. Foreign keys use `ON UPDATE CASCADE`. Use `ON DELETE RESTRICT` for parents that carry history (donor, staff, household, hamper) and `ON DELETE CASCADE` only for rows the parent owns (junction tables, subclasses, weak entities).
+- **Constraints.** `pk_<table>`, `fk_<child>_<parent>`, `chk_<rule>`. Foreign keys use `ON UPDATE CASCADE`, except `DELIVERY.Driver_Staff_ID` and `DELIVERY.Driver_Volunteer_ID`, which use `ON UPDATE RESTRICT` as in Report 3. Use `ON DELETE RESTRICT` for parents that carry history (donor, staff, household, hamper) and `ON DELETE CASCADE` only for rows the parent owns (junction tables, subclasses, weak entities).
 - **Participation constraints** (relational model §4), and where each is enforced:
 
   | Rule | Enforced by |
@@ -373,14 +372,14 @@ Keep each layer as simple as the blueprint allows. This is a database course: th
   | `DONATION.Donation_Type` | `Food`, `Funds`, `Mixed` |
   | Session role (#5) | `staff`, `volunteer`, `household`, `donor` |
 
-- **Seed data is a test fixture.** It must satisfy the enforced rules above: every hamper has a PACKED_FROM row, every fulfillment exactly one subclass row. Only append: add rows at the end of an `INSERT` and never reorder or delete existing rows, so existing IDs stay stable.
+- **Seed data is a test fixture.** It must satisfy the enforced rules above: every hamper has a PACKED_FROM row, every fulfillment exactly one subclass row. Only append: add rows at the end of an `INSERT` and never reorder or delete existing rows, so existing IDs stay stable. The exception is correcting a fixture row that is invalid under an enforced rule, such as a PACKED_FROM row that does not satisfy the household's dietary needs; update that row in place, especially where the table has no surrogate key.
 
 ### 3.3 API conventions
 
 - **Routing.** One router per resource in `server/src/routes/<resource>.js`, mounted at `/api/<resource>`. All eleven routers are mounted in `app.js` (`auth`, `lookups`, `households`, `donors`, `donations`, `inventory`, `hampers`, `fulfillments`, `volunteers`, `shifts`, `reports`). Feature issues add handlers to their own router and never edit the mount list in `app.js`. Register literal paths (`/me`, `/mine`) before parameter paths (`/:id`).
 - **Access.** Every handler is wrapped in `requireLogin` or `requireRole(...)` from `middleware/auth.js`: signed out gives `401 Login required`, a role not in the list gives `403 Forbidden`. The only public endpoints are `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout` and `GET /api/auth/me`.
 - **Identity comes from the session.** "My" data (my donations, my hampers, my deliveries, my contact info) uses `req.session.account.id`, never an ID from the body or the URL. The same goes for the staff member recorded on a donation, hamper or shift.
-- **Requests.** JSON bodies with camelCase keys, e.g. `{ "householdId": 1, "scheduledDate": "2026-12-10" }`. Check them with the helpers in `validate.js`: `parseId` for IDs and `requireFields` for required fields. Allowed status and type values are left to the CHECK constraints.
+- **Requests.** JSON bodies with camelCase keys, e.g. `{ "householdId": 1, "scheduledDate": "2026-12-10" }`. Check them with the helpers in `validate.js`: `parseId` for IDs and `requireFields` for required fields. Allowed type values are left to the CHECK constraints; the record-pickup and record-delivery procedures validate their status argument before writing.
 - **SQL.** Always `pool.query(sql, params)` with `?` placeholders; never interpolate values into SQL strings. List columns explicitly (no `SELECT *`). Give computed columns a `Pascal_Snake` alias in SQL (`COUNT(*) AS Item_Count`). Where Report 3 gives a function's query, use that query.
 - **Calling procedures.** mysql2 returns `[resultSet, okPacket]` for a `CALL`:
   ```js
@@ -449,7 +448,7 @@ req.session.account = { role: 'staff', id: 1, name: 'Jordan Lee' };
 
 ### 3.6 Testing contract
 
-- Server tests use `node:test` and `node:assert/strict`, in `server/test/<resource>.test.js`. `npm test` runs every `test/*.test.js` **serially** (`--test-concurrency=1`) against your local `foodforthought` database. `helpers.js` is not a test file.
+- Server tests use `node:test` and `node:assert/strict`, in `server/test/<resource>.test.js`. `npm test` runs every `test/*.test.js` **serially** (`--test-concurrency=1`) against your local `foodforthought` database, then rebuilds the seed data when the run passes. `helpers.js` is not a test file.
 - **`npm test` wipes and reloads your local database** from `db/01_foodforthought.sql`. Do not keep data you care about in it.
 - Every test file that uses the database calls `await resetDb()` and then `startServer()` in `before()`, and `close()` in `after()`; without `close()` the open MySQL connections keep the test file from finishing. Tests inside one file may build on each other in order; files never depend on each other.
 - Drive the real HTTP API: `const { baseUrl, close } = await startServer()`, then ``fetch(`${baseUrl}/households`)``. Sign in with ``const cookie = await login('staff', 'jordan@fft.local')`` and send `{ headers: { Cookie: cookie } }`. Extra fixtures may be arranged with direct SQL through `pool`; assertions go through HTTP.

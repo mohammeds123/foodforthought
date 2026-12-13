@@ -39,16 +39,16 @@ router.post('/', requireRole('staff'), async (req, res) => {
 // Adds a skill to a volunteer.
 // Trims the skill and checks if it is empty before inserting it into the database.
 router.post('/:id/skills', requireRole('staff'), async (req, res) => {
-  const volunteerId = parseId(req.params.id, 'volunteerId');
+  const volunteerId = parseId(req.params.id, 'volunteer ID');
   requireFields(req.body, ['skill']);
   const { skill } = req.body;
 
   if (typeof skill !== 'string') throw new HttpError(400, 'Invalid skill');
 
-  await pool.query(
-    'INSERT INTO VOLUNTEER_SKILL (Volunteer_ID, Skill) VALUES (?, ?)',
-    [volunteerId, skill.trim()],
-  );
+  await pool.query('INSERT INTO VOLUNTEER_SKILL (Volunteer_ID, Skill) VALUES (?, ?)', [
+    volunteerId,
+    skill.trim(),
+  ]);
   res.status(201).json({ ok: true });
 });
 

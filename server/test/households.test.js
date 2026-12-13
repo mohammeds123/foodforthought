@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import pool from '../src/db.js';
 import { login, resetDb, startServer } from './helpers.js';
 
 let baseUrl;
@@ -168,6 +169,32 @@ describe('household contact info', () => {
     const me = await (await request('GET', '/me', { cookie: household1 })).json();
     assert.equal(me.Phone, '4035559999');
     assert.equal(me.Contact_Name, 'Taylor Nguyen');
+  });
+
+  test('PATCH /me with no editable fields leaves the row alone', async () => {
+    const res = await request('PATCH', '/me', { cookie: household1, body: {} });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true });
+  });
+
+  test('GET and PATCH /me answer 404 when the household row is gone', async () => {
+    const added = await request('POST', '/', {
+      cookie: staff,
+      body: { contactName: 'Gone Household', email: 'gone-household@example.com' },
+    });
+    assert.equal(added.status, 201);
+    const { householdId } = await added.json();
+    const gone = await login('household', 'gone-household@example.com');
+
+    await pool.query('DELETE FROM HOUSEHOLD WHERE Household_ID = ?', [householdId]);
+
+    const getRes = await request('GET', '/me', { cookie: gone });
+    assert.equal(getRes.status, 404);
+    assert.deepEqual(await getRes.json(), { error: 'Household not found' });
+
+    const patchRes = await request('PATCH', '/me', { cookie: gone, body: {} });
+    assert.equal(patchRes.status, 404);
+    assert.deepEqual(await patchRes.json(), { error: 'Household not found' });
   });
 });
 

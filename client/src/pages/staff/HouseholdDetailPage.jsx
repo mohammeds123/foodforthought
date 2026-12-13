@@ -80,8 +80,7 @@ export default function HouseholdDetailPage() {
           </p>
           <p>
             Registered: {household.Registration_Date ?? '—'} | Size:{' '}
-            {household.Household_Size ?? '—'} | Duplicate:{' '}
-            {household.Duplicate_Flag ? 'Yes' : 'No'}
+            {household.Household_Size ?? '—'} | Duplicate: {household.Duplicate_Flag ? 'Yes' : 'No'}
           </p>
 
           <h2>Dietary needs</h2>

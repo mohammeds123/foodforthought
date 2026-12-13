@@ -64,11 +64,7 @@ export default function HampersPage() {
         {isVolunteer && (
           <label>
             Supervising staff
-            <select
-              value={staffId}
-              onChange={(event) => setStaffId(event.target.value)}
-              required
-            >
+            <select value={staffId} onChange={(event) => setStaffId(event.target.value)} required>
               <option value="">Select a staff member</option>
               {staffMembers?.map((member) => (
                 <option key={member.Staff_ID} value={member.Staff_ID}>

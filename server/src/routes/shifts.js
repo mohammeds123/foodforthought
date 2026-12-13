@@ -46,7 +46,7 @@ router.post('/', requireRole('staff'), async (req, res) => {
 // POST /api/shifts/:id/signup
 // Signs up a volunteer for a shift.
 router.post('/:id/signup', requireRole('volunteer'), async (req, res) => {
-  const shiftId = parseId(req.params.id, 'shift id');
+  const shiftId = parseId(req.params.id, 'shift ID');
   await pool.query('CALL sp_confirm_shift(?, ?)', [req.session.account.id, shiftId]);
 
   res.status(201).json({ ok: true });

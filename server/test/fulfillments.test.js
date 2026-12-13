@@ -125,6 +125,16 @@ describe('pickups', () => {
     assert.equal((await latestAttempt(hamperId, 'Pickup')).Status, 'Succeeded');
   });
 
+  test('a succeeded pickup cannot be changed to Failed', async () => {
+    const res = await request('PATCH', `/fulfillments/${pickupId}/pickup`, {
+      cookie: staff,
+      body: { status: 'Failed' },
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'Succeeded pickup cannot be changed' });
+    assert.equal((await latestAttempt(hamperId, 'Pickup')).Status, 'Succeeded');
+  });
+
   test('a second successful pickup for the same hamper is rejected', async () => {
     const res = await request('POST', '/fulfillments/pickup', {
       cookie: staff,
@@ -236,18 +246,18 @@ describe('deliveries', () => {
   });
 
   test('an invalid delivery status is rejected and nothing changes', async () => {
-    const res = await request('PATCH', '/fulfillments/2/delivery', {
-      cookie: volunteer1,
-      body: { status: 'Banana', arrivalTime: '10:15:00' },
-    });
-    assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), {
-      error: "Check constraint 'chk_fulfillment_status' is violated.",
-    });
+    for (const status of ['Banana', 'Scheduled']) {
+      const res = await request('PATCH', '/fulfillments/2/delivery', {
+        cookie: volunteer1,
+        body: { status, arrivalTime: '10:15:00' },
+      });
+      assert.equal(res.status, 400);
+      assert.deepEqual(await res.json(), { error: 'Invalid delivery status' });
 
-    const row = (await myDeliveries(volunteer1)).find((r) => r.Fulfillment_ID === 2);
-    assert.equal(row.Status, 'Scheduled');
-    assert.equal(row.Arrival_Time, null);
+      const row = (await myDeliveries(volunteer1)).find((r) => r.Fulfillment_ID === 2);
+      assert.equal(row.Status, 'Scheduled');
+      assert.equal(row.Arrival_Time, null);
+    }
   });
 
   test('the driver records a successful delivery with an arrival time', async () => {
@@ -257,6 +267,19 @@ describe('deliveries', () => {
     });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true });
+
+    const row = (await myDeliveries(volunteer1)).find((r) => r.Fulfillment_ID === 2);
+    assert.equal(row.Status, 'Succeeded');
+    assert.equal(row.Arrival_Time, '10:15:00');
+  });
+
+  test('a succeeded delivery cannot be changed to Failed', async () => {
+    const res = await request('PATCH', '/fulfillments/2/delivery', {
+      cookie: volunteer1,
+      body: { status: 'Failed', arrivalTime: '10:20:00' },
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'Succeeded delivery cannot be changed' });
 
     const row = (await myDeliveries(volunteer1)).find((r) => r.Fulfillment_ID === 2);
     assert.equal(row.Status, 'Succeeded');

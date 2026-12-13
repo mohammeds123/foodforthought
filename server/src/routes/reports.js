@@ -20,9 +20,9 @@ router.get('/donations', requireRole('staff'), async (req, res) => {
 
 // The status filter sits in the join so items with no available lots still appear with 0.
 // SUM over INT comes back as DECIMAL, which mysql2 sends as a string, hence the CAST.
-router.get('/inventory', requireRole('staff'), async(req, res) => {
+router.get('/inventory', requireRole('staff'), async (req, res) => {
   const [rows] = await pool.query(
-        `SELECT fi.Item_Name,
+    `SELECT fi.Item_Name,
             fi.Food_Category,
             fi.Low_Stock_Threshold,
             CAST(COALESCE(SUM(il.Quantity_On_Hand), 0) AS UNSIGNED) AS Quantity_Available,
@@ -52,6 +52,5 @@ router.get('/deliveries', requireRole('staff'), async (req, res) => {
   );
   res.json(rows);
 });
-
 
 export default router;

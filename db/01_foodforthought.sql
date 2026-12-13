@@ -509,6 +509,18 @@ BEGIN
     FROM FULFILLMENT
     WHERE Fulfillment_ID = p_fulfillment_id;
 
+    -- A successful attempt is final; otherwise the hamper could be un-fulfilled
+    -- and a second attempt could succeed.
+    IF p_status <> 'Succeeded' AND EXISTS (
+        SELECT 1
+        FROM FULFILLMENT
+        WHERE Fulfillment_ID = p_fulfillment_id
+            AND Status = 'Succeeded'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Succeeded pickup cannot be changed';
+    END IF;
+
     -- If marking pickup as successful, check whether hamper is already marked as 'Successful' in db
     IF p_status = 'Succeeded' THEN
         IF EXISTS (
@@ -547,6 +559,12 @@ BEGIN
         RESIGNAL;
     END;
 
+    -- Validate Status before any write; 'Scheduled' is not a recorded outcome.
+    IF p_status IS NULL OR p_status NOT IN ('Succeeded', 'Failed') THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Invalid delivery status';
+    END IF;
+
     -- Check if Fulfillment_ID exists in DELIVERY Table
     IF NOT EXISTS (
         SELECT 1
@@ -563,6 +581,18 @@ BEGIN
     INTO v_hamper_id
     FROM FULFILLMENT
     WHERE Fulfillment_ID = p_fulfillment_id;
+
+    -- A successful attempt is final; otherwise the hamper could be un-fulfilled
+    -- and a second attempt could succeed.
+    IF p_status <> 'Succeeded' AND EXISTS (
+        SELECT 1
+        FROM FULFILLMENT
+        WHERE Fulfillment_ID = p_fulfillment_id
+            AND Status = 'Succeeded'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Succeeded delivery cannot be changed';
+    END IF;
 
     -- If marking delivery as successful, check whether hamper is already marked as 'Succeeded' in db
     IF p_status = 'Succeeded' THEN
@@ -593,14 +623,11 @@ BEGIN
 END $$
 
 
--- CALL sp_confirm_shift(1, 1);
 CREATE PROCEDURE sp_confirm_shift(
     IN p_volunteer_id INT,
     IN p_shift_id INT
 )
 BEGIN
-    DECLARE v_shift_id INT;
-
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
@@ -646,8 +673,6 @@ BEGIN
 END $$
 
 
--- CALL sp_low_stock()
-
 -- Returns all food items whose total quantity on hand is below the low-stock threshold.
 CREATE PROCEDURE sp_low_stock()
 BEGIN
@@ -689,13 +714,6 @@ DO
       AND Expiry_Date < CURRENT_DATE
       AND (Lot_Status IS NULL OR Lot_Status <> 'Expired');
 
--- Manual test (same statement the event uses):
--- UPDATE INVENTORY_LOT
--- SET Lot_Status = 'Expired'
--- WHERE Expiry_Date < CURRENT_DATE
---   AND (Lot_Status IS NULL OR Lot_Status <> 'Expired');
-
-
 -- =============================================================================
 -- 4. Seed data
 -- Sample rows, parents first, then the example UPDATE and DELETE from
@@ -723,7 +741,8 @@ INSERT INTO HOUSEHOLD (Contact_Name, Phone, Email, Street, City, Postal_Code, Re
 INSERT INTO FOOD_ITEM (Item_Name, Food_Category, Storage_Type, Low_Stock_Threshold) VALUES
     ('2% Milk 2L', 'Dairy', 'Cooler', 10),
     ('Brown Rice 1kg', 'Grain', 'Dry', 8),
-    ('Canned Beans', 'Protein', 'Dry', 12);
+    ('Canned Beans', 'Protein', 'Dry', 12),
+    ('Apple Juice 1L', 'Beverage', 'Dry', NULL);
 
 INSERT INTO STORAGE_LOCATION (Location_Name, Storage_Type) VALUES
     ('Cooler A', 'Cooler'),
@@ -737,7 +756,8 @@ INSERT INTO DIETARY_NEED (Need_Name, Need_Type) VALUES
 -- ----- 1:N and M:N -----
 INSERT INTO DONATION (Date_Received, Donation_Type, Fund_Amount, Donor_ID, Staff_ID) VALUES
     ('2026-10-01', 'Food', NULL, 1, 1),
-    ('2026-10-15', 'Funds', 250.00, 2, 1);
+    ('2026-10-15', 'Funds', 250.00, 2, 1),
+    ('2026-11-05', 'Food', NULL, 1, 1);
 
 INSERT INTO REQUIRES (Household_ID, Need_Name) VALUES
     (1, 'Halal'),
@@ -747,7 +767,8 @@ INSERT INTO REQUIRES (Household_ID, Need_Name) VALUES
 INSERT INTO TAGGED_AS (Item_ID, Need_Name) VALUES
     (2, 'Halal'),
     (2, 'Gluten-free'),
-    (3, 'Halal');
+    (3, 'Halal'),
+    (4, 'Dairy-free');
 
 INSERT INTO VOLUNTEER_SKILL (Volunteer_ID, Skill) VALUES
     (1, 'Driving'),
@@ -767,17 +788,17 @@ INSERT INTO SIGN_UP (Volunteer_ID, Shift_ID) VALUES
 INSERT INTO INVENTORY_LOT (Donation_ID, Lot_Line_No, Quantity_On_Hand, Expiry_Date, Lot_Status, Item_ID, Location_ID) VALUES
     (1, 1, 24, '2026-12-01', 'Available', 1, 1),
     (1, 2, 40, '2027-06-01', 'Available', 2, 2),
-    (1, 3, 30, '2027-01-15', 'Available', 3, 2);
+    (1, 3, 30, '2027-01-15', 'Available', 3, 2),
+    (3, 1, 1, NULL, 'Available', 4, 2);
 
 INSERT INTO HAMPER (Build_Date, Household_ID, Staff_ID) VALUES
     ('2026-11-10', 1, 1),
     ('2026-11-11', 2, 2);
 
--- Hamper 1 packed from two lots (satisfies "at least one lot per hamper")
+-- Each seeded hamper contains only lots that satisfy its household's dietary needs.
 INSERT INTO PACKED_FROM (Hamper_ID, Donation_ID, Lot_Line_No, Quantity_Taken) VALUES
     (1, 1, 2, 2),
-    (1, 1, 3, 4),
-    (2, 1, 1, 1);
+    (2, 3, 1, 1);
 
 INSERT INTO FULFILLMENT (Status, Scheduled_Date, Hamper_ID) VALUES
     ('Scheduled', '2026-11-16', 1),
@@ -791,10 +812,11 @@ INSERT INTO DELIVERY (Fulfillment_ID, Departure_Time, Arrival_Time, Driver_Staff
     (2, '09:30:00', NULL, NULL, 1);
 
 -- ----- example UPDATE (PR3: include update/delete, not only CREATE TABLE) -----
--- Record that milk was used after packing hamper 2.
+-- Record that hamper 2 used the last apple juice.
 UPDATE INVENTORY_LOT
-SET Quantity_On_Hand = Quantity_On_Hand - 1
-WHERE Donation_ID = 1 AND Lot_Line_No = 1;
+SET Quantity_On_Hand = Quantity_On_Hand - 1,
+    Lot_Status = 'Depleted'
+WHERE Donation_ID = 3 AND Lot_Line_No = 1;
 
 UPDATE FULFILLMENT
 SET Status = 'Succeeded'

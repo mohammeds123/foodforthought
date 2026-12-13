@@ -24,7 +24,7 @@ const routes = [
   { path: 'donations', label: 'Donations', element: <DonationsPage /> },
   { path: 'donations/:id', element: <DonationDetailPage /> },
   { path: 'inventory', label: 'Inventory', element: <InventoryPage /> },
-  { path: 'reports', label: 'Reports', element: <ReportsPage />}
+  { path: 'reports', label: 'Reports', element: <ReportsPage /> },
 ];
 
 export default routes;

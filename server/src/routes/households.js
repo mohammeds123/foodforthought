@@ -64,6 +64,7 @@ router.get('/me', requireRole('household'), async (req, res) => {
      WHERE Household_ID = ?`,
     [req.session.account.id],
   );
+  if (rows.length === 0) throw new HttpError(404, 'Household not found');
   res.json(rows[0]);
 });
 
